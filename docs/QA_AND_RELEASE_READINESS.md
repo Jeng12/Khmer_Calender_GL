@@ -1,5 +1,10 @@
 # QA and Release Readiness Report
 
+> **Superseded (December 2026).** This report describes the June 2026 build: required sign-in,
+> AI explanations and the old app ID. The current build opens without an account and has no
+> AI features. For the current state see [PLAY_STORE_COMPLIANCE_CHECKLIST.md](PLAY_STORE_COMPLIANCE_CHECKLIST.md)
+> and [RELEASE.md](RELEASE.md). The text below is kept as a record.
+
 Audit date: 2026-06-28
 
 ## Scope

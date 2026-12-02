@@ -50,6 +50,7 @@ import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.lifecycleScope
 import coil.compose.AsyncImage
+import com.aistudio.khmercalendar.BuildConfig
 import com.aistudio.khmercalendar.alarm.*
 import com.aistudio.khmercalendar.calendar.*
 import com.aistudio.khmercalendar.core.*
@@ -67,7 +68,11 @@ import kotlinx.coroutines.launch
 import java.io.File
 import java.io.FileOutputStream
 
-// 6. PROFILE, SETTINGS & DEMO CONTROLLER
+// 6. PROFILE & SETTINGS
+/**
+ * Profile and settings. An account is optional: without one ([session] is null)
+ * everything is stored on this phone and the screen offers sign-in for sync.
+ */
 @Composable
 fun ProfileSettingsContent(
     onLogOut: () -> Unit,
@@ -75,12 +80,33 @@ fun ProfileSettingsContent(
     onDarkModeToggle: (Boolean) -> Unit = {},
     appLanguage: AppLanguage = AppLanguage.KM,
     onLanguageChange: (AppLanguage) -> Unit = {},
-    onOpenSchedule: () -> Unit = {}
+    onOpenSchedule: () -> Unit = {},
+    session: AuthStore.Session? = null,
+    onSignIn: () -> Unit = {},
+    onAccountDeleted: () -> Unit = {}
 ) {
     val lang = LocalAppLanguage.current
     val context = LocalContext.current
     val prefs = remember { context.getSharedPreferences("khmer_calendar_prefs", android.content.Context.MODE_PRIVATE) }
-    var silaNotifyEnabled by remember { mutableStateOf(prefs.getBoolean("sila_notify", true)) }
+    var silaNotifyEnabled by remember { mutableStateOf(SilaNotifier.isEnabled(context)) }
+    // Android 13+ asks for notification permission the moment Sila notices are turned on.
+    val silaPermissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        silaNotifyEnabled = granted
+        SilaNotifier.setEnabled(context, granted)
+        if (!granted) {
+            Toast.makeText(
+                context,
+                tr(
+                    lang,
+                    "សូមអនុញ្ញាតការជូនដំណឹងក្នុងការកំណត់ទូរសព្ទ ដើម្បីទទួលដំណឹងថ្ងៃសីល",
+                    "Allow notifications in your phone's Settings to get Sila day notices"
+                ),
+                Toast.LENGTH_LONG
+            ).show()
+        }
+    }
 
     // Reminder / alarm settings (custom ringtone, ring behaviour, default time)
     val defaultRingtoneLabel = tr("លំនាំដើម", "Default")
@@ -112,32 +138,46 @@ fun ProfileSettingsContent(
         }
         ringtoneLauncher.launch(intent)
     }
-    var userName by remember { mutableStateOf(prefs.getString("user_name", "Sophanit") ?: "Sophanit") }
+    // The name is kept on this phone; it comes from the account when signing in.
+    var userName by remember(session?.userId) { mutableStateOf(prefs.getString("user_name", null)?.takeIf { it.isNotBlank() }) }
+    val shownName = userName ?: session?.displayName?.takeIf { it.isNotBlank() }
+    val displayName = shownName ?: tr("ភ្ញៀវ", "Guest")
     var showEditNameDialog by remember { mutableStateOf(false) }
     var profileImageUri by remember { mutableStateOf(prefs.getString("profile_image_uri", null)?.let { Uri.parse(it) }) }
-    var cloudSyncEnabled by remember { mutableStateOf(AppStore.isCloudSyncEnabled(context)) }
+    var cloudSyncEnabled by remember(session?.userId) { mutableStateOf(AppStore.isCloudSyncPreferred(context)) }
     var showClearDataDialog by remember { mutableStateOf(false) }
-    var memberSinceYear by remember {
-        mutableIntStateOf(
-            AuthStore.currentSession(context)?.createdAt?.take(4)?.toIntOrNull()
-                ?: prefs.getInt("member_since", 2024)
+    var showSignOutDialog by remember { mutableStateOf(false) }
+    var showDeleteAccountDialog by remember { mutableStateOf(false) }
+    var showDeletionRequestDialog by remember { mutableStateOf(false) }
+    var deletingAccount by remember { mutableStateOf(false) }
+    var memberSinceYear by remember(session?.userId) {
+        mutableStateOf(
+            session?.createdAt?.take(4)?.toIntOrNull()
+                ?: prefs.getInt("member_since", 0).takeIf { it > 0 }
         )
     }
 
-    LaunchedEffect(Unit) {
-        val s = AuthStore.currentSession(context)
+    LaunchedEffect(session?.userId) {
+        val s = session ?: return@LaunchedEffect
         // The account's creation date never changes, so once it is stored
         // there is nothing to fetch.
-        if (s != null && s.createdAt?.take(4)?.toIntOrNull() == null) {
+        if (s.createdAt?.take(4)?.toIntOrNull() == null) {
             val updated = AuthStore.fetchProfile(context, s.accessToken)
-            if (updated != null) {
-                val year = updated.createdAt?.take(4)?.toIntOrNull()
-                if (year != null) {
-                    prefs.edit().putInt("member_since", year).apply()
-                    memberSinceYear = year
-                }
+            val year = updated?.createdAt?.take(4)?.toIntOrNull()
+            if (year != null) {
+                prefs.edit().putInt("member_since", year).apply()
+                memberSinceYear = year
             }
         }
+    }
+
+    /** Reset the screen after this phone's data was erased. */
+    fun onLocalDataErased() {
+        profileImageUri = null
+        userName = null
+        ringtoneTitle = defaultRingtoneLabel
+        insistent = AppStore.isInsistent(context)
+        defaultReminderMinutes = AppStore.getDefaultReminderMinutes(context)
     }
 
     val (NightBlack, _, PlumSurface, PlumCard, DeepBorder, _, SandText, GoldSubText, DimColor) = LocalAppColors.current
@@ -146,7 +186,7 @@ fun ProfileSettingsContent(
     fun saveImageToInternalStorage(uri: Uri): Uri? {
         return try {
             val inputStream = context.contentResolver.openInputStream(uri)
-            val file = File(context.filesDir, "profile_picture.jpg")
+            val file = File(context.filesDir, LocalData.PROFILE_PICTURE_FILE)
             val outputStream = FileOutputStream(file)
             inputStream?.use { input ->
                 outputStream.use { output ->
@@ -180,7 +220,7 @@ fun ProfileSettingsContent(
 
     // Edit Name Dialog
     if (showEditNameDialog) {
-        var tempName by remember { mutableStateOf(userName) }
+        var tempName by remember { mutableStateOf(shownName.orEmpty()) }
         AlertDialog(
             onDismissRequest = { showEditNameDialog = false },
             title = { Text(tr("ប្តូរឈ្មោះ", "Change Name"), color = SandText) },
@@ -204,9 +244,10 @@ fun ProfileSettingsContent(
             confirmButton = {
                 TextButton(
                     onClick = {
-                        if (tempName.isNotBlank()) {
-                            userName = tempName
-                            prefs.edit().putString("user_name", tempName).apply()
+                        val newName = tempName.trim()
+                        if (newName.isNotEmpty()) {
+                            userName = newName
+                            prefs.edit().putString("user_name", newName).apply()
                         }
                         showEditNameDialog = false
                     }
@@ -227,10 +268,20 @@ fun ProfileSettingsContent(
     if (showClearDataDialog) {
         AlertDialog(
             onDismissRequest = { showClearDataDialog = false },
-            title = { Text("Delete local app data?", color = SandText) },
+            title = { Text(tr("លុបទិន្នន័យលើទូរសព្ទនេះ?", "Delete data on this phone?"), color = SandText) },
             text = {
                 Text(
-                    "This removes notes, reminders, custom holidays, work schedules, cached holidays, and the local profile image from this device. Data already synced to the API database is not deleted here.",
+                    if (session != null) {
+                        tr(
+                            "កំណត់ចំណាំ ការរំលឹក ថ្ងៃឈប់សម្រាកផ្ទាល់ខ្លួន កាលវិភាគការងារ និងរូបភាពប្រវត្តិរូប នឹងត្រូវលុបចេញពីទូរសព្ទនេះ។ ទិន្នន័យដែលបានធ្វើសមកាលកម្មទៅគណនីរបស់អ្នក មិនត្រូវបានលុបទេ។ ដើម្បីលុបវាផងដែរ សូមប្រើ «លុបគណនី»។",
+                            "Notes, reminders, custom holidays, work schedules and the profile picture are removed from this phone. Data already synced to your account is not deleted; use \"Delete account\" for that."
+                        )
+                    } else {
+                        tr(
+                            "កំណត់ចំណាំ ការរំលឹក ថ្ងៃឈប់សម្រាកផ្ទាល់ខ្លួន កាលវិភាគការងារ និងរូបភាពប្រវត្តិរូប នឹងត្រូវលុបចេញពីទូរសព្ទនេះជាអចិន្ត្រៃយ៍។",
+                            "Notes, reminders, custom holidays, work schedules and the profile picture are permanently removed from this phone."
+                        )
+                    },
                     color = GoldSubText,
                     fontSize = 12.sp,
                     lineHeight = 17.sp
@@ -239,28 +290,175 @@ fun ProfileSettingsContent(
             confirmButton = {
                 TextButton(
                     onClick = {
-                        AppStore.getReminders(context).map { it.requestCode }.forEach { requestCode ->
-                            cancelReminder(context, requestCode)
-                        }
-                        runCatching { File(context.filesDir, "profile_picture.jpg").delete() }
-                        AppStore.clearLocalUserData(context)
-                        profileImageUri = null
-                        userName = "Sophanit"
-                        ringtoneTitle = defaultRingtoneLabel
-                        insistent = AppStore.isInsistent(context)
-                        defaultReminderMinutes = AppStore.getDefaultReminderMinutes(context)
-                        cloudSyncEnabled = AppStore.isCloudSyncEnabled(context)
+                        LocalData.eraseAll(context)
+                        onLocalDataErased()
                         showClearDataDialog = false
                         scope.launch { WidgetPrefs.refresh(context) }
-                        Toast.makeText(context, "Local app data deleted", Toast.LENGTH_SHORT).show()
-                    }
+                        Toast.makeText(
+                            context,
+                            tr(lang, "បានលុបទិន្នន័យលើទូរសព្ទនេះ", "Data on this phone deleted"),
+                            Toast.LENGTH_SHORT
+                        ).show()
+                    },
+                    modifier = Modifier.testTag("confirm_clear_data")
                 ) {
-                    Text("Delete", color = CrimsonHoliday, fontWeight = FontWeight.Bold)
+                    Text(tr("លុប", "Delete"), color = CrimsonHoliday, fontWeight = FontWeight.Bold)
                 }
             },
             dismissButton = {
                 TextButton(onClick = { showClearDataDialog = false }) {
-                    Text("Cancel", color = GoldSubText)
+                    Text(tr("បោះបង់", "Cancel"), color = GoldSubText)
+                }
+            },
+            containerColor = PlumSurface,
+            shape = RoundedCornerShape(16.dp)
+        )
+    }
+
+    if (showSignOutDialog) {
+        AlertDialog(
+            onDismissRequest = { showSignOutDialog = false },
+            title = { Text(tr("ចាកចេញពីគណនី?", "Sign out?"), color = SandText) },
+            text = {
+                Text(
+                    tr(
+                        "ទិន្នន័យរបស់អ្នកនៅលើទូរសព្ទនេះដដែល ប៉ុន្តែនឹងឈប់ធ្វើសមកាលកម្មរហូតដល់អ្នកចូលគណនីម្តងទៀត។",
+                        "Your data stays on this phone, but it stops syncing until you sign in again."
+                    ),
+                    color = GoldSubText,
+                    fontSize = 12.sp,
+                    lineHeight = 17.sp
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        showSignOutDialog = false
+                        onLogOut()
+                    },
+                    modifier = Modifier.testTag("confirm_sign_out")
+                ) {
+                    Text(tr("ចាកចេញ", "Sign out"), color = TraditionalGold, fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showSignOutDialog = false }) {
+                    Text(tr("បោះបង់", "Cancel"), color = GoldSubText)
+                }
+            },
+            containerColor = PlumSurface,
+            shape = RoundedCornerShape(16.dp)
+        )
+    }
+
+    if (showDeleteAccountDialog && session != null) {
+        AlertDialog(
+            onDismissRequest = { if (!deletingAccount) showDeleteAccountDialog = false },
+            title = { Text(tr("លុបគណនីជាអចិន្ត្រៃយ៍?", "Delete your account?"), color = SandText) },
+            text = {
+                Text(
+                    tr(
+                        "គណនី ${session.email} និងទិន្នន័យទាំងអស់ដែលបានរក្សាទុកលើម៉ាស៊ីនមេ (កំណត់ចំណាំ ការរំលឹក ថ្ងៃឈប់សម្រាក និងកាលវិភាគការងារ) នឹងត្រូវលុប ព្រមទាំងទិន្នន័យលើទូរសព្ទនេះផងដែរ។ សកម្មភាពនេះមិនអាចត្រឡប់វិញបានទេ។",
+                        "The account ${session.email} and everything stored on the server (notes, reminders, holidays and work schedules) will be deleted, together with the data on this phone. This cannot be undone."
+                    ),
+                    color = GoldSubText,
+                    fontSize = 12.sp,
+                    lineHeight = 17.sp
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = !deletingAccount,
+                    onClick = {
+                        deletingAccount = true
+                        scope.launch {
+                            val result = AuthStore.deleteAccount(context)
+                            deletingAccount = false
+                            showDeleteAccountDialog = false
+                            when (result) {
+                                AuthStore.DeleteAccountResult.Deleted -> {
+                                    LocalData.eraseAll(context)
+                                    onLocalDataErased()
+                                    WidgetPrefs.refresh(context)
+                                    onAccountDeleted()
+                                    Toast.makeText(
+                                        context,
+                                        tr(lang, "គណនីរបស់អ្នកត្រូវបានលុប", "Your account was deleted"),
+                                        Toast.LENGTH_LONG
+                                    ).show()
+                                }
+                                AuthStore.DeleteAccountResult.RequestByEmail -> showDeletionRequestDialog = true
+                                is AuthStore.DeleteAccountResult.Failed -> Toast.makeText(
+                                    context,
+                                    if (lang == AppLanguage.EN) result.message else result.messageKm,
+                                    Toast.LENGTH_LONG
+                                ).show()
+                            }
+                        }
+                    },
+                    modifier = Modifier.testTag("confirm_delete_account")
+                ) {
+                    if (deletingAccount) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(16.dp),
+                            color = CrimsonHoliday,
+                            strokeWidth = 2.dp
+                        )
+                    } else {
+                        Text(tr("លុបគណនី", "Delete account"), color = CrimsonHoliday, fontWeight = FontWeight.Bold)
+                    }
+                }
+            },
+            dismissButton = {
+                TextButton(enabled = !deletingAccount, onClick = { showDeleteAccountDialog = false }) {
+                    Text(tr("បោះបង់", "Cancel"), color = GoldSubText)
+                }
+            },
+            containerColor = PlumSurface,
+            shape = RoundedCornerShape(16.dp)
+        )
+    }
+
+    if (showDeletionRequestDialog) {
+        val account = session
+        AlertDialog(
+            onDismissRequest = { showDeletionRequestDialog = false },
+            title = { Text(tr("ស្នើសុំលុបគណនី", "Request account deletion"), color = SandText) },
+            text = {
+                Text(
+                    tr(
+                        "ម៉ាស៊ីនមេមិនអាចលុបគណនីដោយស្វ័យប្រវត្តិនៅពេលនេះបានទេ។ សូមផ្ញើសំណើតាមអ៊ីមែលទៅ ${AppLinks.SUPPORT_EMAIL} ហើយយើងនឹងលុបគណនី និងទិន្នន័យរបស់អ្នកក្នុងរយៈពេល ៣០ ថ្ងៃ។ សូមមើលព័ត៌មានបន្ថែមនៅ ${AppLinks.DELETE_ACCOUNT_URL}",
+                        "The server could not delete the account automatically right now. Send a request to ${AppLinks.SUPPORT_EMAIL} and your account and data will be deleted within 30 days. More details: ${AppLinks.DELETE_ACCOUNT_URL}"
+                    ),
+                    color = GoldSubText,
+                    fontSize = 12.sp,
+                    lineHeight = 17.sp
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        showDeletionRequestDialog = false
+                        val body = buildString {
+                            appendLine("Please delete my Khmer Calendar account and all of its data.")
+                            appendLine()
+                            if (account != null) {
+                                appendLine("Account email: ${account.email}")
+                                appendLine("Account ID: ${account.userId}")
+                            }
+                        }
+                        if (!context.composeSupportEmail("Account deletion request - Khmer Calendar", body)) {
+                            context.openUrl(AppLinks.DELETE_ACCOUNT_URL)
+                        }
+                    },
+                    modifier = Modifier.testTag("send_deletion_request")
+                ) {
+                    Text(tr("ផ្ញើអ៊ីមែល", "Send email"), color = TraditionalGold, fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showDeletionRequestDialog = false }) {
+                    Text(tr("បិទ", "Close"), color = GoldSubText)
                 }
             },
             containerColor = PlumSurface,
@@ -306,7 +504,7 @@ fun ProfileSettingsContent(
                         )
                     } else {
                         Text(
-                            userName.take(1).uppercase(),
+                            shownName?.take(1)?.uppercase() ?: "👤",
                             fontSize = 24.sp,
                             color = OnAccent,
                             fontWeight = FontWeight.Bold
@@ -328,33 +526,133 @@ fun ProfileSettingsContent(
                         .clickable { showEditNameDialog = true }
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(userName, fontSize = 15.sp, fontWeight = FontWeight.Bold, color = SandText)
+                        Text(
+                            displayName,
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = SandText,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false)
+                        )
                         Spacer(modifier = Modifier.width(6.dp))
                         Text("✏️", fontSize = 12.sp)
                     }
-                    val memberYearStr = memberSinceYear.toString()
-                    val khmerYear = memberYearStr.map {
-                        when (it) {
-                            '0' -> '០'
-                            '1' -> '១'
-                            '2' -> '២'
-                            '3' -> '៣'
-                            '4' -> '៤'
-                            '5' -> '៥'
-                            '6' -> '៦'
-                            '7' -> '៧'
-                            '8' -> '៨'
-                            '9' -> '៩'
-                            else -> it
+                    val year = memberSinceYear
+                    val subtitle = when {
+                        session == null -> tr("មិនទាន់ចូលគណនី · ទិន្នន័យនៅលើទូរសព្ទនេះ", "Not signed in · data stays on this phone")
+                        year != null -> {
+                            val khmerYear = year.toString().map { ch ->
+                                if (ch in '0'..'9') ('០' + (ch - '0')) else ch
+                            }.joinToString("")
+                            tr("សមាជិកតាំងពីឆ្នាំ $khmerYear", "Member since $year")
                         }
-                    }.joinToString("")
-                    Text(tr("សមាជិកតាំងពីឆ្នាំ $khmerYear", "Member since $memberYearStr"), fontSize = 10.sp, color = GoldSubText)
+                        else -> session.email
+                    }
+                    Text(subtitle, fontSize = 10.sp, color = GoldSubText, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }
         }
 
-        // Edit Name Dialog
-        // [MOVED DOWN] Notification Settings Panel list item
+        // Account & sync. Optional: without an account everything stays on this phone.
+        item {
+            Text(tr("គណនី និងសមកាលកម្ម (ACCOUNT & SYNC)", "ACCOUNT & SYNC"), fontSize = 10.sp, color = DimColor, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
+            Spacer(modifier = Modifier.height(6.dp))
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(PlumSurface, RoundedCornerShape(12.dp))
+                    .border(1.dp, DeepBorder, RoundedCornerShape(12.dp))
+                    .padding(12.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                if (session == null) {
+                    Text(
+                        tr(
+                            "កម្មវិធីដំណើរការពេញលេញដោយមិនចាំបាច់មានគណនី។ ចូលគណនីប្រសិនបើអ្នកចង់រក្សាទុកកំណត់ចំណាំ ការរំលឹក និងកាលវិភាគការងារ ហើយប្រើវានៅលើទូរសព្ទផ្សេងទៀត។",
+                            "The app works fully without an account. Sign in if you want to back up your notes, reminders and work schedules and use them on another phone."
+                        ),
+                        fontSize = 10.sp,
+                        color = GoldSubText,
+                        lineHeight = 14.sp
+                    )
+                    Button(
+                        onClick = onSignIn,
+                        colors = ButtonDefaults.buttonColors(containerColor = TraditionalGold),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(44.dp)
+                            .testTag("profile_sign_in"),
+                        shape = RoundedCornerShape(10.dp)
+                    ) {
+                        Text(tr("ចូល ឬបង្កើតគណនី", "Sign in or create account"), color = OnAccent, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                    }
+                } else {
+                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(tr("បានចូលជា", "Signed in as"), fontSize = 10.sp, color = GoldSubText)
+                        Text(
+                            session.email,
+                            fontSize = 12.sp,
+                            color = SandText,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.testTag("profile_account_email")
+                        )
+                    }
+                    Box(modifier = Modifier.fillMaxWidth().height(1.dp).background(DeepBorder))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                            Text(tr("សមកាលកម្មទិន្នន័យ", "Sync my data"), fontSize = 11.sp, color = SandText, fontWeight = FontWeight.Bold)
+                            Text(
+                                tr(
+                                    "រក្សាទុកកំណត់ចំណាំ ការរំលឹក កាលវិភាគការងារ និងថ្ងៃឈប់សម្រាកផ្ទាល់ខ្លួនក្នុងគណនីរបស់អ្នក។",
+                                    "Keep notes, reminders, work schedules and custom holidays in your account."
+                                ),
+                                fontSize = 10.sp,
+                                color = GoldSubText,
+                                lineHeight = 14.sp
+                            )
+                        }
+                        Switch(
+                            checked = cloudSyncEnabled,
+                            onCheckedChange = { enabled ->
+                                cloudSyncEnabled = enabled
+                                AppStore.setCloudSyncEnabled(context, enabled)
+                                if (enabled) scope.launch { SyncRepository.syncPending(context) }
+                            },
+                            modifier = Modifier.testTag("cloud_sync_switch"),
+                            colors = SwitchDefaults.colors(checkedThumbColor = TraditionalGold, checkedTrackColor = TraditionalGold.copy(0.4f))
+                        )
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                        OutlinedButton(
+                            onClick = { showSignOutDialog = true },
+                            modifier = Modifier.weight(1f).testTag("profile_sign_out"),
+                            colors = ButtonDefaults.outlinedButtonColors(contentColor = TraditionalGold),
+                            border = BorderStroke(1.dp, TraditionalGold.copy(0.55f)),
+                            shape = RoundedCornerShape(10.dp)
+                        ) {
+                            Text(tr("ចាកចេញ", "Sign out"), fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                        }
+                        OutlinedButton(
+                            onClick = { showDeleteAccountDialog = true },
+                            modifier = Modifier.weight(1f).testTag("profile_delete_account"),
+                            colors = ButtonDefaults.outlinedButtonColors(contentColor = CrimsonHoliday),
+                            border = BorderStroke(1.dp, CrimsonHoliday.copy(0.55f)),
+                            shape = RoundedCornerShape(10.dp)
+                        ) {
+                            Text(tr("លុបគណនី", "Delete account"), fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                        }
+                    }
+                }
+            }
+        }
+
         item {
             Text(tr("ភាសា និង ការជូនដំណឹង (LANGUAGES & ALERTS)", "LANGUAGE & ALERTS"), fontSize = 10.sp, color = DimColor, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
             Spacer(modifier = Modifier.height(6.dp))
@@ -412,13 +710,33 @@ fun ProfileSettingsContent(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text(tr("ការផ្តល់ដំណឹងថ្ងៃសីល (Buddhist Sila Notification)", "Buddhist Sila Notification"), fontSize = 11.sp, color = SandText, modifier = Modifier.weight(1f))
+                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(tr("ការផ្តល់ដំណឹងថ្ងៃសីល (Buddhist Sila Notification)", "Buddhist Sila Notification"), fontSize = 11.sp, color = SandText)
+                        Text(
+                            tr(
+                                "ជូនដំណឹងម៉ោង ៦:០០ ព្រឹក នៅថ្ងៃ ៨ កើត ១៥ កើត ៨ រោច និងថ្ងៃចុងខែ (១៤ ឬ ១៥ រោច)",
+                                "A 6:00 AM notice on the 8th and 15th waxing, 8th waning and last waning day"
+                            ),
+                            fontSize = 9.sp,
+                            color = GoldSubText,
+                            lineHeight = 13.sp
+                        )
+                    }
                     Switch(
                         checked = silaNotifyEnabled,
                         onCheckedChange = { enabled ->
-                            silaNotifyEnabled = enabled
-                            prefs.edit().putBoolean("sila_notify", enabled).apply()
+                            val needsPermission = enabled &&
+                                Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                                ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) !=
+                                PackageManager.PERMISSION_GRANTED
+                            if (needsPermission) {
+                                silaPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                            } else {
+                                silaNotifyEnabled = enabled
+                                SilaNotifier.setEnabled(context, enabled)
+                            }
                         },
+                        modifier = Modifier.testTag("sila_switch"),
                         colors = SwitchDefaults.colors(checkedThumbColor = TraditionalGold, checkedTrackColor = TraditionalGold.copy(0.4f))
                     )
                 }
@@ -622,9 +940,9 @@ fun ProfileSettingsContent(
             }
         }
 
-        // Privacy and data controls
+        // Privacy, data and support
         item {
-            Text("PRIVACY & DATA", fontSize = 10.sp, color = DimColor, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
+            Text(tr("ឯកជនភាព និងទិន្នន័យ (PRIVACY & DATA)", "PRIVACY & DATA"), fontSize = 10.sp, color = DimColor, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
             Spacer(modifier = Modifier.height(6.dp))
             Column(
                 modifier = Modifier
@@ -632,74 +950,93 @@ fun ProfileSettingsContent(
                     .background(PlumSurface, RoundedCornerShape(12.dp))
                     .border(1.dp, DeepBorder, RoundedCornerShape(12.dp))
             ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(12.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                        Text("Database sync", fontSize = 11.sp, color = SandText, fontWeight = FontWeight.Bold)
-                        Text(
-                            "Notes, reminders, work schedules, and custom holidays can sync with api-calender-sigma.vercel.app.",
-                            fontSize = 10.sp,
-                            color = GoldSubText,
-                            lineHeight = 14.sp
-                        )
-                    }
-                    Switch(
-                        checked = cloudSyncEnabled,
-                        onCheckedChange = { enabled ->
-                            cloudSyncEnabled = enabled
-                            AppStore.setCloudSyncEnabled(context, enabled)
-                            if (enabled) scope.launch { SyncRepository.syncPending(context) }
-                        },
-                        colors = SwitchDefaults.colors(checkedThumbColor = TraditionalGold, checkedTrackColor = TraditionalGold.copy(0.4f))
-                    )
-                }
-                Box(modifier = Modifier.fillMaxWidth().height(1.dp).background(DeepBorder))
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(12.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
-                    Text("Device permissions", fontSize = 11.sp, color = SandText, fontWeight = FontWeight.Bold)
+                    Text(tr("ការអនុញ្ញាត", "Permissions"), fontSize = 11.sp, color = SandText, fontWeight = FontWeight.Bold)
                     Text(
-                        "Notifications, exact alarms, boot completed, internet, and network state are used for reminders, widgets, API sync, and holiday refresh.",
+                        tr(
+                            "ការជូនដំណឹង និងម៉ោងរោទ៍ពិតប្រាកដ ប្រើសម្រាប់ការរំលឹក និងថ្ងៃសីល។ អ៊ីនធឺណិតប្រើសម្រាប់ទាញយកថ្ងៃឈប់សម្រាក និងសមកាលកម្ម (ពេលចូលគណនី)។ ការស្កេនរូបភាពកាលវិភាគ ដំណើរការលើទូរសព្ទផ្ទាល់។",
+                            "Notifications and exact alarms are used for reminders and Sila days. Internet is used to download holidays and, when signed in, to sync. Schedule photo scanning runs on the phone itself."
+                        ),
                         fontSize = 10.sp,
                         color = GoldSubText,
                         lineHeight = 14.sp
                     )
+                }
+                Box(modifier = Modifier.fillMaxWidth().height(1.dp).background(DeepBorder))
+                SettingsLinkRow(
+                    icon = "🔒",
+                    label = tr("គោលការណ៍ឯកជនភាព", "Privacy policy"),
+                    testTag = "privacy_policy_link"
+                ) {
+                    if (!context.openUrl(AppLinks.PRIVACY_POLICY_URL)) {
+                        Toast.makeText(context, AppLinks.PRIVACY_POLICY_URL, Toast.LENGTH_LONG).show()
+                    }
+                }
+                Box(modifier = Modifier.fillMaxWidth().height(1.dp).background(DeepBorder))
+                SettingsLinkRow(
+                    icon = "✉️",
+                    label = tr("ទាក់ទងផ្នែកជំនួយ", "Contact support"),
+                    testTag = "contact_support_link"
+                ) {
+                    val body = "\n\nApp version: ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})\n" +
+                        "Android: ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})"
+                    if (!context.composeSupportEmail("Khmer Calendar feedback", body)) {
+                        Toast.makeText(context, AppLinks.SUPPORT_EMAIL, Toast.LENGTH_LONG).show()
+                    }
+                }
+                Box(modifier = Modifier.fillMaxWidth().height(1.dp).background(DeepBorder))
+                Box(modifier = Modifier.fillMaxWidth().padding(12.dp)) {
                     OutlinedButton(
                         onClick = { showClearDataDialog = true },
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier.fillMaxWidth().testTag("clear_local_data"),
                         colors = ButtonDefaults.outlinedButtonColors(contentColor = CrimsonHoliday),
                         border = BorderStroke(1.dp, CrimsonHoliday.copy(0.55f)),
                         shape = RoundedCornerShape(10.dp)
                     ) {
-                        Text("Delete local app data", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                        Text(tr("លុបទិន្នន័យលើទូរសព្ទនេះ", "Delete data on this phone"), fontSize = 11.sp, fontWeight = FontWeight.Bold)
                     }
                 }
             }
         }
 
-        // Sign out
+        // App version
         item {
-            Spacer(modifier = Modifier.height(10.dp))
-            Button(
-                onClick = onLogOut,
-                colors = ButtonDefaults.buttonColors(containerColor = TraditionalGold),
+            Text(
+                tr("ប្រតិទិនខ្មែរ · កំណែ ${BuildConfig.VERSION_NAME}", "Khmer Calendar · version ${BuildConfig.VERSION_NAME}"),
+                fontSize = 10.sp,
+                color = DimColor,
+                textAlign = TextAlign.Center,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(48.dp)
-                    .testTag("back_home_button"),
-                shape = RoundedCornerShape(12.dp)
-            ) {
-                Text("Sign out", color = OnAccent, fontWeight = FontWeight.Bold, fontSize = 12.sp)
-            }
+                    .padding(top = 4.dp, bottom = 12.dp)
+            )
         }
+    }
+}
+
+/** A tappable settings row that opens a page or another app. */
+@Composable
+private fun SettingsLinkRow(icon: String, label: String, testTag: String, onClick: () -> Unit) {
+    val colors = LocalAppColors.current
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+            .padding(12.dp)
+            .testTag(testTag),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(icon, fontSize = 16.sp)
+            Text(label, fontSize = 11.sp, color = colors.text)
+        }
+        Text("›", fontSize = 20.sp, color = TraditionalGold, fontWeight = FontWeight.Bold)
     }
 }
 

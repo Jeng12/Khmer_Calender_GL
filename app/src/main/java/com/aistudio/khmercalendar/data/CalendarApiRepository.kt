@@ -704,7 +704,8 @@ object CalendarApiRepository {
             zodiac = o.cleanString("zodiac") ?: fallback?.zodiac.orEmpty(),
             BE = o.optInt("buddhist_era", fallback?.BE ?: 0),
             moonEmoji = o.cleanString("moon_phase") ?: fallback?.moonEmoji.orEmpty(),
-            holiday = o.cleanString("holiday")
+            holiday = o.cleanString("holiday"),
+            isSilaDay = fallback?.isSilaDay ?: false
         )
     }
 

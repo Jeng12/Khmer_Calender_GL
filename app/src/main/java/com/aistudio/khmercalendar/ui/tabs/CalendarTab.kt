@@ -304,14 +304,14 @@ fun CalendarTabContent(
                     } else {
                         holidayLabel
                     }
-                    list.add(AgendaItem(d, AgendaType.HOLIDAY, title, subtitle, isPastDay(d), if (holiday.isBuddhist) "🪷" else null))
+                    list.add(AgendaItem(d, AgendaType.HOLIDAY, title, subtitle, isPastDay(d), if (holiday.isBuddhist) "☸️" else null))
                 }
             }
         } else {
             daysList.forEachIndexed { index, khDate ->
                 val d = index + 1
                 if (khDate.holiday != null) {
-                    list.add(AgendaItem(d, AgendaType.HOLIDAY, localizeDual(lang, khDate.holiday!!), holidayLabel, isPastDay(d)))
+                    list.add(AgendaItem(d, AgendaType.HOLIDAY, holidayName(lang, khDate.holiday!!), holidayLabel, isPastDay(d)))
                 }
             }
         }
@@ -1379,7 +1379,7 @@ private fun DayDetailDialog(
                         DetailRow(tr("ឆ្នាំ", "Zodiac"), zodiac(lang, date.zodiac), sandText, goldSubText)
 
                         if (date.holiday != null) {
-                            DetailRow(tr("ថ្ងៃបុណ្យ", "Holiday"), localizeDual(lang, date.holiday!!), LotusPink, goldSubText)
+                            DetailRow(tr("ថ្ងៃបុណ្យ", "Holiday"), holidayName(lang, date.holiday!!), LotusPink, goldSubText)
                         }
                         officialHolidays
                             .filterNot { holiday ->

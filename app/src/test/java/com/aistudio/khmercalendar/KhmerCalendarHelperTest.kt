@@ -539,4 +539,25 @@ class KhmerCalendarHelperTest {
         assertTrue("BE year should be ≥ previous BE after new year",
             afterNewYear.BE >= beforeNewYear.BE)
     }
+
+    @Test
+    fun everyBuiltInHolidayHasAnEnglishName() {
+        for (year in 2024..2035) {
+            for (month in 1..12) {
+                KhmerCalendarHelper.getGregorianMonthDays(year, month).forEach { kd ->
+                    val name = kd.holiday ?: return@forEach
+                    val english = KhmerCalendarHelper.holidayNameEn(name)
+                    assertNotNull("No English name for \"$name\" ($year-$month-${kd.day})", english)
+                    assertFalse("English name still has Khmer: $english", english!!.any { it in '\u1780'..'\u17FF' })
+                }
+            }
+        }
+    }
+
+    @Test
+    fun englishHolidayNamesForKnownDays() {
+        assertEquals("Constitution Day", KhmerCalendarHelper.holidayNameEn(KhmerCalendarHelper.getKhmerDate(2026, 9, 24).holiday!!))
+        assertEquals("Victory over Genocide Day", KhmerCalendarHelper.holidayNameEn(KhmerCalendarHelper.getKhmerDate(2026, 1, 7).holiday!!))
+        assertNull(KhmerCalendarHelper.holidayNameEn("Some server holiday"))
+    }
 }

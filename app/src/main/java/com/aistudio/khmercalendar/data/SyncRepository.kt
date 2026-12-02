@@ -395,6 +395,15 @@ object SyncRepository {
 
     fun pendingCount(context: Context): Int = readOps(context).size
 
+    /**
+     * Queue every local item that has no server copy yet on the next sync. Called
+     * on sign-out so that notes, reminders and schedules made while signed out
+     * are uploaded when the user signs in again.
+     */
+    fun resetInitialSync(context: Context) {
+        prefs(context).edit().remove(INITIAL_SYNC_QUEUED_KEY).apply()
+    }
+
     private fun enqueueScheduleCycle(context: Context, cycleStart: LocalDate, assignments: List<String?>) {
         enqueue(
             context,
