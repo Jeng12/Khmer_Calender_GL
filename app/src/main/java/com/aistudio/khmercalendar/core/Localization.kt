@@ -125,6 +125,13 @@ fun lunarDayLabel(lang: AppLanguage, date: KhmerDate): String {
  */
 private val PAREN_REGEX = Regex("\\(([^)]*)\\)")
 
+/**
+ * A holiday name in the app language: built-in holidays have a proper English
+ * name; anything else falls back to [localizeDual].
+ */
+fun holidayName(lang: AppLanguage, name: String): String =
+    if (lang == AppLanguage.EN) KhmerCalendarHelper.holidayNameEn(name) ?: localizeDual(lang, name) else name
+
 fun localizeDual(lang: AppLanguage, s: String): String {
     if (lang == AppLanguage.KM) return s
     val m = PAREN_REGEX.find(s)

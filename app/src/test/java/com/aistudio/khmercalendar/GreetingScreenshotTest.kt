@@ -2,10 +2,9 @@ package com.aistudio.khmercalendar
 
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onRoot
+import com.aistudio.khmercalendar.data.AuthStore
 import com.aistudio.khmercalendar.ui.auth.ForgotScreenContent
 import com.aistudio.khmercalendar.ui.auth.LoginScreenContent
-import com.aistudio.khmercalendar.ui.auth.OTPScreenContent
-import com.aistudio.khmercalendar.ui.auth.OnboardingScreenContent
 import com.aistudio.khmercalendar.ui.auth.RegisterScreenContent
 import com.aistudio.khmercalendar.ui.auth.SplashScreenContent
 import com.aistudio.khmercalendar.ui.navigation.AppTab
@@ -38,20 +37,10 @@ class GreetingScreenshotTest {
   }
 
   @Test
-  fun test_onboarding_screen() {
-    composeTestRule.setContent {
-      MyApplicationTheme {
-        OnboardingScreenContent(onContinue = {})
-      }
-    }
-    composeTestRule.onRoot().captureRoboImage(filePath = "src/test/screenshots/onboarding_screen.png")
-  }
-
-  @Test
   fun test_login_screen() {
     composeTestRule.setContent {
       MyApplicationTheme {
-        LoginScreenContent(onSignIn = {}, onSignUp = {}, onForgot = {})
+        LoginScreenContent(onBack = {}, onSignUp = {}, onForgot = {})
       }
     }
     composeTestRule.onRoot().captureRoboImage(filePath = "src/test/screenshots/login_screen.png")
@@ -61,7 +50,7 @@ class GreetingScreenshotTest {
   fun test_register_screen() {
     composeTestRule.setContent {
       MyApplicationTheme {
-        RegisterScreenContent(onBack = {}, onRegister = {})
+        RegisterScreenContent(onBack = {})
       }
     }
     composeTestRule.onRoot().captureRoboImage(filePath = "src/test/screenshots/register_screen.png")
@@ -71,20 +60,10 @@ class GreetingScreenshotTest {
   fun test_forgot_screen() {
     composeTestRule.setContent {
       MyApplicationTheme {
-        ForgotScreenContent(onBack = {}, onSend = {})
+        ForgotScreenContent(onBack = {}, onEmailSupport = {})
       }
     }
     composeTestRule.onRoot().captureRoboImage(filePath = "src/test/screenshots/forgot_screen.png")
-  }
-
-  @Test
-  fun test_otp_screen() {
-    composeTestRule.setContent {
-      MyApplicationTheme {
-        OTPScreenContent(onBack = {}, onVerify = {})
-      }
-    }
-    composeTestRule.onRoot().captureRoboImage(filePath = "src/test/screenshots/otp_screen.png")
   }
 
   @Test
@@ -190,5 +169,33 @@ class GreetingScreenshotTest {
       }
     }
     composeTestRule.onRoot().captureRoboImage(filePath = "src/test/screenshots/main_profile.png")
+  }
+
+  @Test
+  fun test_main_app_layout_profile_signed_in() {
+    composeTestRule.setContent {
+      MyApplicationTheme {
+        MainAppLayout(
+          currentTab = AppTab.PROFILE,
+          onTabChange = {},
+          calendarYear = 2026,
+          calendarMonth = 5,
+          selectedDayIndex = 15,
+          onCalendarMonthChange = { _, _ -> },
+          onDaySelect = {},
+          selectedHolidayFilter = "ទាំងអស់",
+          onHolidayFilterChange = {},
+          onLogOut = {},
+          session = AuthStore.Session(
+            userId = "42",
+            displayName = "Dara",
+            email = "dara@example.com",
+            accessToken = "token",
+            createdAt = "2025-03-01T00:00:00Z"
+          )
+        )
+      }
+    }
+    composeTestRule.onRoot().captureRoboImage(filePath = "src/test/screenshots/main_profile_signed_in.png")
   }
 }

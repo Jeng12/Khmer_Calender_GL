@@ -341,7 +341,7 @@ fun HolidaysTabContent(
                         .border(1.dp, accentColor.copy(0.3f), RoundedCornerShape(12.dp)),
                     contentAlignment = Alignment.Center
                 ) {
-                    Text(if (isBuddhist) "🪷" else "🏮", fontSize = 18.sp)
+                    Text(if (isBuddhist) "☸️" else "🏮", fontSize = 18.sp)
                 }
                 Column(modifier = Modifier.weight(1f)) {
                     Text(if (lang == AppLanguage.EN) holiday.nameEn else holiday.nameKm, fontSize = 12.sp, color = SandText, fontWeight = FontWeight.Bold)

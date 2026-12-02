@@ -1,68 +1,77 @@
-# Google Play Compliance Checklist
+# Google Play compliance checklist
 
-Audit date: 2026-06-28
+Checked on 2 December 2026 for version 1.0.0 (`versionCode 1`).
 
-## Official References
+This replaces the June 2026 audit, which described an older build (app ID
+`com.aistudio.khmercalendar.fksajr`, AI features, sign-in required before use). None of
+that applies to this version. The release steps are in [RELEASE.md](RELEASE.md) and the
+Play Console answers in [play-store/README.md](../play-store/README.md).
 
-- Google Play target API requirements: https://support.google.com/googleplay/android-developer/answer/11926878?hl=en
-- Google Play User Data policy: https://support.google.com/googleplay/android-developer/answer/10144311?hl=en
-- Google Play Data safety form guidance: https://support.google.com/googleplay/android-developer/answer/10787469?hl=en
-- Google Play permissions and sensitive APIs: https://support.google.com/googleplay/android-developer/answer/16558241?hl=en
-- Google Play app review / App content declarations: https://support.google.com/googleplay/android-developer/answer/9859455?hl=en
-- Google Play AI-generated content policy: https://support.google.com/googleplay/android-developer/answer/13985936?hl=en
-- Google Play Families policy: https://support.google.com/googleplay/android-developer/answer/9893335?hl=en
-- Google Play ads policy: https://support.google.com/googleplay/android-developer/answer/9857753?hl=en
-- Google Play malware policy: https://support.google.com/googleplay/android-developer/answer/9888380?hl=en
-- Google Play device and network abuse policy: https://support.google.com/googleplay/android-developer/answer/16559646?hl=en
-- Android exact alarm guidance: https://developer.android.com/develop/background-work/services/alarms
+## App facts
 
-## App Facts Reviewed
+| | |
+| --- | --- |
+| App ID | `com.jeng12.khmercalendar` |
+| SDK levels | `minSdk 24`, `targetSdk 36` |
+| Account | Optional. The app opens straight into the calendar. Without an account it sends nothing to the developer's server, and holidays come from data built into the app. |
+| Server | `https://api-calender-sigma.vercel.app/api/v1` (HTTPS, bearer tokens), used only when the user signs in. With sync on, it stores the user's notes, reminders, custom holidays and work schedules. |
+| First sign-in | A dialog explains what sync uploads and lets the user keep it on or turn it off. Nothing is uploaded before the user answers. |
+| Third-party SDKs that send data | Google ML Kit text recognition (bundled model, runs on the phone) sends diagnostics to Google when a roster photo is scanned. No ads, analytics, crash-reporting or Firebase SDKs. |
+| Backup | Local data (SharedPreferences and the profile photo) is excluded from Android backup and device transfer. |
 
-- Package: `com.aistudio.khmercalendar.fksajr`
-- Target SDK: 36
-- Main data stores: SharedPreferences JSON files and `profile_picture.jpg`
-- Remote API: `https://api-calender-sigma.vercel.app/api/v1` with bearer-token authentication from `/auth/login` and `/auth/register`
-- AI provider: Firebase AI / Gemini for auspicious-day explanations
-- Permissions after this review: `INTERNET`, `ACCESS_NETWORK_STATE`, `POST_NOTIFICATIONS`, `SCHEDULE_EXACT_ALARM`, `RECEIVE_BOOT_COMPLETED`, `VIBRATE`
+### Permissions in the release manifest
 
-## App-Side Changes Made
+| Permission | Why |
+| --- | --- |
+| `INTERNET`, `ACCESS_NETWORK_STATE` | Sign-in and sync |
+| `POST_NOTIFICATIONS` | Reminders, shift reminders and Sila day notices. Asked for when the user turns one of them on. |
+| `USE_EXACT_ALARM` | Reminders ring at the exact time the user sets (calendar app use case) |
+| `SCHEDULE_EXACT_ALARM` (Android 12 only, `maxSdkVersion 32`) | The same on Android 12, which has no `USE_EXACT_ALARM` |
+| `RECEIVE_BOOT_COMPLETED` | Sets the reminders again after the phone restarts |
+| `VIBRATE` | Reminder alarms |
+| `WAKE_LOCK`, `FOREGROUND_SERVICE` | Added by AndroidX WorkManager (used by the widgets). The app starts no foreground service and declares no foreground-service type, so Play's foreground-service form does not apply. |
 
-- Removed `USE_EXACT_ALARM`; kept `SCHEDULE_EXACT_ALARM` because user-created reminder timing is core calendar functionality and the app already falls back to inexact alarms if exact access is unavailable.
-- Added first-run database-sync disclosure with choices to keep sync enabled or turn it off.
-- Added Profile > Privacy & Data controls: database sync toggle, data-use explanation, permission explanation, and local data deletion.
-- Added local deletion for notes, reminders, custom holidays, work schedules, AI reports, profile image, and related local preferences. Reminder alarms are canceled before local data is cleared.
-- Added in-app AI response reporting for generated auspicious-day explanations.
-- Removed normal navigation into fake login/register flows. The app now opens directly because there is no production account backend.
-- Excluded SharedPreferences and `profile_picture.jpg` from Android backup/device transfer rules.
-- Added Robolectric coverage for cloud-sync preference, local data deletion, and AI report persistence.
+Not requested: location, contacts, camera, microphone, storage, photos and videos (roster
+photos come from Android's photo picker), phone, SMS, `AD_ID`, `QUERY_ALL_PACKAGES`.
 
-## Policy Checklist
+## Policy checklist
 
-| Policy area | Applies? | Current status | Verification and required action |
-| --- | --- | --- | --- |
-| Target API level | Yes | Pass | `targetSdk = 36`, above Google Play's API 35+ new-app/update requirement for 2025+. |
-| User Data policy | Yes | App-side mitigated; Play/owner action required | In-app disclosure and local deletion are implemented. Calendar API data is sent over HTTPS with bearer-token authentication and per-user scoping. A hosted privacy policy must accurately disclose notes, reminders/events, work schedules, custom holidays, profile image locality, Firebase AI prompts, and API sync. |
-| Data Safety section | Yes | Play Console action required | Complete the Data Safety form. Declare user-entered app activity/content that can be synced to the API; AI provider handling; encryption in transit; deletion/control options; no sale of data. |
-| Privacy Policy | Yes | Play Console action required | Add an active privacy policy URL in Play Console and an equivalent in-app/store listing disclosure. The app currently has in-app disclosure but not a hosted URL in this repo. |
-| Permissions and sensitive APIs | Yes | Pass with declaration review | Permission set is scoped to network sync/AI, notifications, reminder alarms, boot re-arm, and vibration. `USE_EXACT_ALARM` was removed. `SCHEDULE_EXACT_ALARM` should be justified as user-facing calendar reminders if Play Console requests a declaration. |
-| Notifications | Yes | Pass | `POST_NOTIFICATIONS` is requested only when creating reminders or shift reminders on Android 13+. |
-| Exact alarms | Yes | Pass with Play review risk | The app calls `canScheduleExactAlarms()` and falls back to `setWindow()` if exact access is unavailable. Keep store listing focused on calendar/reminder functionality. |
-| Background location / foreground service | No | Not applicable | No location permission and no foreground service declaration found. |
-| AI-generated content | Yes | Pass app-side; operational action required | In-app reporting was added for AI responses. Production moderation should periodically review stored reports and use them to improve filtering/moderation. |
-| Ads policy | No | Not applicable | No ads SDK or ad UI found. Declare "No ads" unless ads are added later. |
-| Families / target audience | Potential | Declare carefully | App is a general calendar tool. If children are included in target audience, Families requirements apply. Recommended Play Console declaration: not primarily directed to children unless product owner intentionally changes positioning. |
-| Health / medical | No | Not applicable | No health or medical advice/features found. |
-| Financial services | No | Not applicable | No financial products, payments, crypto, or lending features found. |
-| Malware / deceptive behavior | Yes | Pass | No hidden downloads, SMS/call billing, phishing, rooting, or surveillance behavior found. Network usage is tied to calendar API/AI functionality and disclosed in-app. |
-| Device and network abuse | Yes | Pass | Network calls are direct HTTPS API/AI requests, not background abuse. API writes only happen through user calendar actions and respect the sync toggle. |
-| Spam / minimum functionality | Yes | Pass | App provides real calendar, notes, reminders, holidays, conversion, widgets, and work schedule features. |
-| Account deletion / sign-in details | Yes | Needs policy/product follow-up | Login/register now use the Calendar API auth endpoints. Add any required account deletion/self-service instructions to the privacy policy and Play Console declarations before production release. |
-| App signing / release security | Yes | Needs release setup | Release signing reads keystore credentials from env vars. Before Play submission, configure Play App Signing/upload key securely and do not commit real keystores or passwords. |
-| Backup / restore data handling | Yes | Pass | SharedPreferences and local profile image are excluded from backup/device transfer rules to reduce unintended personal-data movement. |
+| Policy area | Status | Notes |
+| --- | --- | --- |
+| Target API level | Pass | `targetSdk 36`. Play raises the required level every year by 31 August, so check the [target API requirements](https://support.google.com/googleplay/android-developer/answer/11926878) before each update. |
+| Privacy policy | Ready once the web pages are online | `docs/privacy-policy.html` (Khmer and English). Linked in the app under Profile → Privacy policy; add the URL in Play Console. |
+| Data safety form | Answers prepared | [play-store/README.md](../play-store/README.md#data-safety-form). Account data is declared as optional, and ML Kit diagnostics are declared because Play counts data sent by SDKs. |
+| Account deletion | App and web: done. Server: to do | Profile → Delete account, and the [web page](delete-account.html) for people who no longer have the app. The server still answers `405` to `DELETE /auth/me`, so the app falls back to an email request; add the route as described in [SERVER_ACCOUNT_DELETION.md](SERVER_ACCOUNT_DELETION.md). |
+| User data in transit | Pass | HTTPS only; the app does not allow cleartext traffic. |
+| Notifications | Pass | Asked for in context, not at first launch. |
+| Exact alarms | Declare in Play Console | Choose the calendar use case. If Play does not accept it, see [below](#if-play-does-not-accept-use_exact_alarm). |
+| Foreground services | Not applicable | No foreground-service types declared. |
+| Photo and video permissions | Not applicable | Photo picker only. |
+| Ads | Not applicable | No ads. Answer "No" in App content. |
+| Families / target audience | Declare 13 and over | A general calendar, not made for children. Do not select ages under 13. |
+| Impersonation and government apps | Pass | Not an official app. The listing and the website say it is independent and not affiliated with the Royal Government of Cambodia; nothing says "official". |
+| Store listing metadata | Pass | No rankings, prices, "best" or "free" claims, and no keyword lists. Title is 28 characters. Screenshots show real screens. |
+| Content rating | Answers prepared | Utility; every question "No". |
+| App access for reviewers | Owner action | Create a test account in the app and put it in Play Console (App content → App access). |
+| Malware, device and network abuse | Pass | No dynamic code loading, no hidden downloads, no background network use beyond the user's own sync. |
+| App signing | Pass | Upload key from environment variables, Play App Signing. `bundleRelease` stops if the upload key is missing, so a debug-signed bundle cannot be built by mistake. |
+| Testing requirement | Owner action | A personal developer account created after November 2023 needs a closed test with at least 12 testers for 14 days before production. |
 
-## Remaining Production Actions
+## If Play does not accept `USE_EXACT_ALARM`
 
-1. Publish a privacy policy URL and add it in Play Console and app listing.
-2. Complete Data Safety, target audience, ads, content rating, and any permissions declarations in Play Console.
-3. Keep Calendar API authentication and per-user scoping enabled in production; continue monitoring server-side deletion and abuse/rate limiting before broad release.
-4. Review AI reports operationally. The app now stores reports locally; a production backend endpoint would make developer moderation stronger.
+`USE_EXACT_ALARM` is meant for alarm-clock and calendar apps whose core feature is an
+alarm or event notification. Khmer Calendar's reminders fit the calendar use case, but if
+the review disagrees:
+
+1. In `app/src/main/AndroidManifest.xml`, remove `USE_EXACT_ALARM` and the
+   `maxSdkVersion` from `SCHEDULE_EXACT_ALARM`.
+2. Reminders keep working: when exact alarms are not allowed, `alarm/Alarm.kt` already
+   uses a 5-minute window instead (`canScheduleExactAlarms()` → `setWindow`).
+3. Optionally, add a Profile button that opens
+   `Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM` so users can allow exact alarms.
+
+## Before each release
+
+Run the checks in [RELEASE.md § 7](RELEASE.md#7-test-before-each-release), and update the
+privacy policy and the Data safety form if the app starts collecting anything new (a new
+SDK, a new kind of synced data, analytics or ads).

@@ -90,11 +90,12 @@ class AlarmReceiver : BroadcastReceiver() {
         insistent: Boolean,
         kind: String
     ) {
-        // Work-shift reminders get a calendar/work icon; others an alarm-clock icon.
+        // Work-shift reminders get the calendar icon; others an alarm-clock icon.
+        // Both are single-color vectors, as Android requires for status-bar icons.
         val smallIcon = if (kind == "shift")
-            android.R.drawable.ic_menu_my_calendar
+            com.aistudio.khmercalendar.R.drawable.ic_stat_calendar
         else
-            android.R.drawable.ic_lock_idle_alarm
+            com.aistudio.khmercalendar.R.drawable.ic_stat_alarm
         val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
 
         val alarmSound: Uri = ringtoneUriStr?.let { runCatching { Uri.parse(it) }.getOrNull() }

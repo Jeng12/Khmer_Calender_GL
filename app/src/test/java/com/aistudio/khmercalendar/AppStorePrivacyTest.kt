@@ -43,11 +43,65 @@ class AppStorePrivacyTest {
 
     @Test
     fun cloudSyncTogglePersists() {
+        AuthStore.saveSessionForTests(
+            context,
+            AuthStore.Session("api-user-1", "First User", "first@example.com", "token-one")
+        )
         assertTrue(AppStore.isCloudSyncEnabled(context))
 
         AppStore.setCloudSyncEnabled(context, false)
 
         assertFalse(AppStore.isCloudSyncEnabled(context))
+        assertFalse(AppStore.isCloudSyncPreferred(context))
+    }
+
+    @Test
+    fun guestsNeverSyncEvenWhenSyncIsSwitchedOn() {
+        // No account: the app works offline and nothing is uploaded.
+        assertTrue(AppStore.isCloudSyncPreferred(context))
+        assertFalse(AppStore.isCloudSyncEnabled(context))
+    }
+
+    @Test
+    fun signingOutKeepsLocalDataButStopsSync() {
+        AuthStore.saveSessionForTests(
+            context,
+            AuthStore.Session("api-user-1", "First User", "first@example.com", "token-one")
+        )
+        AppStore.addNote(context, 2026, 6, 28, "Keep me")
+
+        AuthStore.signOut(context)
+
+        assertNull(AuthStore.currentSession(context))
+        assertFalse(AppStore.isCloudSyncEnabled(context))
+        assertEquals(1, AppStore.getNotes(context, 2026, 6, 28).size)
+    }
+
+    @Test
+    fun signingBackIntoTheSameAccountKeepsLocalData() {
+        val session = AuthStore.Session("api-user-1", "First User", "first@example.com", "token-one")
+        AuthStore.saveSessionForTests(context, session)
+        AppStore.addNote(context, 2026, 6, 28, "Keep me")
+        AuthStore.signOut(context)
+
+        AuthStore.saveSessionForTests(context, session)
+
+        assertEquals(1, AppStore.getNotes(context, 2026, 6, 28).size)
+    }
+
+    @Test
+    fun eraseAllRemovesUserDataAndForgetAccountClearsSession() {
+        AuthStore.saveSessionForTests(
+            context,
+            AuthStore.Session("api-user-1", "First User", "first@example.com", "token-one")
+        )
+        AppStore.addNote(context, 2026, 6, 28, "Private note")
+
+        AuthStore.forgetAccount(context)
+        LocalData.eraseAll(context)
+
+        assertNull(AuthStore.currentSession(context))
+        assertTrue(AppStore.getNotes(context, 2026, 6, 28).isEmpty())
     }
 
     @Test

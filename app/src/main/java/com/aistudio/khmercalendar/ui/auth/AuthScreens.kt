@@ -69,7 +69,7 @@ import com.aistudio.khmercalendar.ui.auth.*
 import com.aistudio.khmercalendar.ui.tabs.*
 
 /* ─────────────────────────────────────────────────────────────
-   AUTHENTICATION SCREENS (Splash, Onboarding, Login, etc.)
+   SPLASH AND OPTIONAL ACCOUNT SCREENS (Login, Register, Forgot password)
 ───────────────────────────────────────────────────────────── */
 
 @Composable
@@ -148,117 +148,17 @@ fun SplashScreenContent() {
     }
 }
 
-@Composable
-fun OnboardingScreenContent(onContinue: () -> Unit) {
-    val (NightBlack, DeepAmethyst, PlumSurface, PlumCard, DeepBorder, DeepMuted, SandText, GoldSubText, DimColor) = LocalAppColors.current
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(NightBlack)
-    ) {
-        // Golden accent line
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(4.dp)
-                .background(AccentBarBrush)
-        )
-
-        Column(
-            modifier = Modifier
-                .weight(1f)
-                .fillMaxWidth()
-                .padding(24.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.Center
-        ) {
-            Box(
-                modifier = Modifier
-                    .size(130.dp)
-                    .background(
-                        Brush.radialGradient(listOf(TraditionalGold.copy(alpha = 0.25f), CrimsonHoliday.copy(alpha = 0.1f))),
-                        RoundedCornerShape(28.dp)
-                    )
-                    .border(1.dp, TraditionalGold.copy(alpha = 0.4f), RoundedCornerShape(28.dp)),
-                contentAlignment = Alignment.Center
-            ) {
-                Text("🌕", fontSize = 56.sp)
-            }
-            Spacer(modifier = Modifier.height(24.dp))
-
-            Text(
-                text = tr("ប្រតិទិនចន្ទគតិ", "Lunar Calendar"),
-                fontSize = 20.sp,
-                fontWeight = FontWeight.Bold,
-                color = SandText
-            )
-            Spacer(modifier = Modifier.height(4.dp))
-            Text(
-                text = "KHMER LUNAR CALENDAR",
-                fontSize = 12.sp,
-                color = TraditionalGold,
-                letterSpacing = 1.sp,
-                fontWeight = FontWeight.Bold
-            )
-            Spacer(modifier = Modifier.height(16.dp))
-            Text(
-                text = "Track traditional Khmer lunar dates, Buddhist ceremonies, and public holidays instantly.",
-                textAlign = TextAlign.Center,
-                fontSize = 12.sp,
-                color = GoldSubText,
-                lineHeight = 18.sp,
-                modifier = Modifier.padding(horizontal = 16.dp)
-            )
-        }
-
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(24.dp),
-            horizontalAlignment = Alignment.CenterHorizontally
-        ) {
-            // Dots indicator
-            Row(
-                horizontalArrangement = Arrangement.Center,
-                modifier = Modifier.padding(bottom = 24.dp)
-            ) {
-                Box(modifier = Modifier.size(24.dp, 6.dp).clip(CircleShape).background(TraditionalGold))
-                Spacer(modifier = Modifier.width(6.dp))
-                Box(modifier = Modifier.size(6.dp).clip(CircleShape).background(DeepMuted))
-                Spacer(modifier = Modifier.width(6.dp))
-                Box(modifier = Modifier.size(6.dp).clip(CircleShape).background(DeepMuted))
-            }
-
-            Button(
-                onClick = onContinue,
-                colors = ButtonDefaults.buttonColors(containerColor = TraditionalGold),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(48.dp)
-                    .testTag("onboarding_continue_button"),
-                shape = RoundedCornerShape(12.dp)
-            ) {
-                Text(tr("បន្តទៅមុខទៀត ->", "Continue ->"), color = OnAccent, fontWeight = FontWeight.Bold, fontSize = 14.sp)
-            }
-            Spacer(modifier = Modifier.height(14.dp))
-            Text(
-                text = tr("រំលង (Skip)", "Skip"),
-                color = DimColor,
-                fontSize = 11.sp,
-                modifier = Modifier.clickable { onContinue() }
-            )
-            Spacer(modifier = Modifier.height(8.dp))
-        }
-    }
-}
-
+/**
+ * Optional sign-in, opened from Profile. [onBack] returns to the app: an
+ * account is only needed to sync between devices.
+ */
 @Composable
 fun LoginScreenContent(
-    onSignIn: () -> Unit,
+    onBack: () -> Unit = {},
     onSignUp: () -> Unit,
     onForgot: () -> Unit,
     isSubmitting: Boolean = false,
-    onSubmit: (String, String) -> Unit = { _, _ -> onSignIn() }
+    onSubmit: (String, String) -> Unit = { _, _ -> }
 ) {
     val (NightBlack, DeepAmethyst, PlumSurface, PlumCard, DeepBorder, DeepMuted, SandText, GoldSubText, DimColor) = LocalAppColors.current
     val lang = LocalAppLanguage.current
@@ -301,7 +201,18 @@ fun LoginScreenContent(
                 .fillMaxWidth()
                 .padding(24.dp)
         ) {
-            Spacer(modifier = Modifier.height(20.dp))
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier
+                    .clickable(enabled = !isSubmitting) { onBack() }
+                    .padding(vertical = 4.dp)
+                    .testTag("login_back")
+            ) {
+                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = null, tint = TraditionalGold, modifier = Modifier.size(16.dp))
+                Text(tr("ត្រឡប់ក្រោយ (Back)", "Back"), color = TraditionalGold, fontSize = 11.sp)
+            }
+            Spacer(modifier = Modifier.height(16.dp))
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -310,7 +221,15 @@ fun LoginScreenContent(
                 Text("🌙", fontSize = 32.sp)
                 Column {
                     Text(tr("ចូលគណនី (Sign In)", "Sign In"), fontSize = 18.sp, fontWeight = FontWeight.Bold, color = SandText)
-                    Text(tr("ចូលទៅកាន់ប្រតិទិនរបស់អ្នក", "Sign in to your traditional calendar"), fontSize = 11.sp, color = DimColor)
+                    Text(
+                        tr(
+                            "ចូលគណនីដើម្បីធ្វើសមកាលកម្មកំណត់ត្រា ការរំលឹក និងកាលវិភាគ រវាងឧបករណ៍របស់អ្នក។ កម្មវិធីអាចប្រើបានពេញលេញដោយមិនចាំបាច់មានគណនី។",
+                            "Sign in to sync your notes, reminders and schedules across your devices. The app works fully without an account."
+                        ),
+                        fontSize = 11.sp,
+                        color = DimColor,
+                        lineHeight = 15.sp
+                    )
                 }
             }
 
@@ -321,6 +240,8 @@ fun LoginScreenContent(
                 value = email,
                 onValueChange = { email = it; emailError = null },
                 enabled = !isSubmitting,
+                singleLine = true,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
                 textStyle = LocalTextStyle.current.copy(color = SandText, fontSize = 13.sp),
                 modifier = Modifier
                     .fillMaxWidth()
@@ -345,6 +266,8 @@ fun LoginScreenContent(
                 value = password,
                 onValueChange = { password = it; passwordError = null },
                 enabled = !isSubmitting,
+                singleLine = true,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
                 visualTransformation = if (passwordVisible) VisualTransformation.None else PasswordVisualTransformation(),
                 trailingIcon = {
                     Text(
@@ -403,42 +326,6 @@ fun LoginScreenContent(
                 Text(tr("ចូលគណនី (Sign In)", "Sign In"), color = OnAccent, fontWeight = FontWeight.Bold, fontSize = 14.sp)
             }
 
-            Spacer(modifier = Modifier.height(16.dp))
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Box(modifier = Modifier.weight(1f).height(1.dp).background(DeepBorder))
-                Text(tr("ឬ បន្តជាមួយ", "Or continue with"), color = DimColor, fontSize = 10.sp)
-                Box(modifier = Modifier.weight(1f).height(1.dp).background(DeepBorder))
-            }
-
-            Spacer(modifier = Modifier.height(16.dp))
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                listOf("Google", "Apple", "Facebook").forEach { provider ->
-                    Box(
-                        modifier = Modifier
-                            .weight(1f)
-                            .background(PlumSurface, RoundedCornerShape(10.dp))
-                            .border(1.dp, DeepBorder, RoundedCornerShape(10.dp))
-                            .clickable { onSignIn() }
-                            .padding(vertical = 10.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(
-                            text = provider,
-                            color = SandText,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 11.sp
-                        )
-                    }
-                }
-            }
-
             Spacer(modifier = Modifier.height(30.dp))
             Box(
                 modifier = Modifier.fillMaxWidth(),
@@ -462,9 +349,9 @@ fun LoginScreenContent(
 @Composable
 fun RegisterScreenContent(
     onBack: () -> Unit,
-    onRegister: () -> Unit,
     isSubmitting: Boolean = false,
-    onSubmit: (String, String, String, String) -> Unit = { _, _, _, _ -> onRegister() }
+    onOpenPrivacyPolicy: () -> Unit = {},
+    onSubmit: (String, String, String, String) -> Unit = { _, _, _, _ -> }
 ) {
     val (NightBlack, DeepAmethyst, PlumSurface, PlumCard, DeepBorder, DeepMuted, SandText, GoldSubText, DimColor) = LocalAppColors.current
     val lang = LocalAppLanguage.current
@@ -495,7 +382,7 @@ fun RegisterScreenContent(
             else -> null
         }
         agreementError = if (!acceptedTerms) {
-            tr(lang, "សូមយល់ព្រមតាមលក្ខខណ្ឌ និងគោលការណ៍។", "Please agree to the Terms & Policies.")
+            tr(lang, "សូមយល់ព្រមតាមគោលការណ៍ឯកជនភាព។", "Please agree to the Privacy Policy.")
         } else {
             null
         }
@@ -573,6 +460,8 @@ fun RegisterScreenContent(
             value = email,
             onValueChange = { email = it; emailError = null },
             enabled = !isSubmitting,
+            singleLine = true,
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
             textStyle = TextStyle(color = SandText, fontSize = 12.sp),
             modifier = Modifier
                 .fillMaxWidth()
@@ -593,6 +482,8 @@ fun RegisterScreenContent(
             value = password,
             onValueChange = { password = it; passwordError = null },
             enabled = !isSubmitting,
+            singleLine = true,
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
             visualTransformation = if (passwordVisible) VisualTransformation.None else PasswordVisualTransformation(),
             trailingIcon = {
                 Text(
@@ -647,13 +538,27 @@ fun RegisterScreenContent(
                 )
             )
             Text(
-                text = tr("ខ្ញុំយល់ព្រមតាម លក្ខខណ្ឌ និង គោលការណ៍ របស់កម្មវិធី។", "I agree to the app's Terms & Policies."),
+                text = tr(
+                    "ខ្ញុំបានអាន និងយល់ព្រមតាមគោលការណ៍ឯកជនភាព។ ទិន្នន័យដែលបានធ្វើសមកាលកម្មត្រូវបានរក្សាទុកក្នុងម៉ាស៊ីនមេរបស់យើង។",
+                    "I have read and agree to the Privacy Policy. Synced data is stored on our server."
+                ),
                 color = GoldSubText,
                 fontSize = 10.sp,
                 lineHeight = 15.sp,
                 modifier = Modifier.weight(1f)
             )
         }
+        Text(
+            text = tr("អានគោលការណ៍ឯកជនភាព ›", "Read the Privacy Policy ›"),
+            color = TraditionalGold,
+            fontSize = 11.sp,
+            fontWeight = FontWeight.Bold,
+            modifier = Modifier
+                .padding(start = 32.dp, top = 2.dp)
+                .clickable { onOpenPrivacyPolicy() }
+                .padding(vertical = 6.dp)
+                .testTag("register_privacy_link")
+        )
         if (agreementError != null) {
             Text(
                 agreementError!!,
@@ -685,22 +590,27 @@ fun RegisterScreenContent(
     }
 }
 
+/**
+ * The Calendar API has no password-reset route yet, so instead of pretending to
+ * send a link this screen asks the user to email support from the address they
+ * registered with.
+ */
 @Composable
-fun ForgotScreenContent(onBack: () -> Unit, onSend: () -> Unit) {
+fun ForgotScreenContent(onBack: () -> Unit, onEmailSupport: () -> Unit) {
     val (NightBlack, DeepAmethyst, PlumSurface, PlumCard, DeepBorder, DeepMuted, SandText, GoldSubText, DimColor) = LocalAppColors.current
-    var email by remember { mutableStateOf("chanda@example.com") }
     Column(
         modifier = Modifier
             .fillMaxSize()
             .background(NightBlack)
             .padding(24.dp)
+            .verticalScroll(rememberScrollState())
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             modifier = Modifier.clickable { onBack() }
         ) {
-            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back", tint = TraditionalGold, modifier = Modifier.size(16.dp))
+            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = null, tint = TraditionalGold, modifier = Modifier.size(16.dp))
             Text(tr("ត្រឡប់ក្រោយ", "Back"), color = TraditionalGold, fontSize = 11.sp)
         }
 
@@ -717,108 +627,33 @@ fun ForgotScreenContent(onBack: () -> Unit, onSend: () -> Unit) {
                 Text("🔑", fontSize = 36.sp)
                 Spacer(modifier = Modifier.height(10.dp))
                 Text(tr("ភ្លេចពាក្យសម្ងាត់?", "Forgot password?"), fontSize = 14.sp, fontWeight = FontWeight.Bold, color = SandText)
-                Spacer(modifier = Modifier.height(4.dp))
+                Spacer(modifier = Modifier.height(8.dp))
                 Text(
-                    text = tr("បញ្ចូលអ៊ីមែលរបស់អ្នកដើម្បីទទួលបានតំណភ្ជាប់ប្តូរលេខសម្ងាត់ថ្មី។", "Enter your email to receive a password reset link."),
-                    fontSize = 10.sp,
+                    text = tr(
+                        "ការប្តូរពាក្យសម្ងាត់ដោយស្វ័យប្រវត្តិមិនទាន់មាននៅឡើយទេ។ សូមផ្ញើអ៊ីមែលមកយើងពីអាសយដ្ឋានអ៊ីមែលដែលអ្នកបានចុះឈ្មោះ ហើយយើងនឹងជួយអ្នកប្តូរពាក្យសម្ងាត់។",
+                        "Automatic password reset isn't available yet. Email us from the address you registered with and we'll help you reset your password."
+                    ),
+                    fontSize = 11.sp,
                     color = GoldSubText,
                     textAlign = TextAlign.Center,
                     lineHeight = 16.sp
                 )
+                Spacer(modifier = Modifier.height(8.dp))
+                Text(AppLinks.SUPPORT_EMAIL, fontSize = 11.sp, color = TraditionalGold, fontWeight = FontWeight.Bold)
             }
         }
 
         Spacer(modifier = Modifier.height(24.dp))
-        Text(tr("អ៊ីមែលរបស់អ្នក", "Your Email"), fontSize = 9.sp, color = DimColor)
-        Spacer(modifier = Modifier.height(4.dp))
-        OutlinedTextField(
-            value = email,
-            onValueChange = { email = it },
-            textStyle = TextStyle(color = SandText, fontSize = 12.sp),
-            modifier = Modifier.fillMaxWidth(),
-            colors = OutlinedTextFieldDefaults.colors(unfocusedContainerColor = PlumSurface, unfocusedBorderColor = DeepBorder)
-        )
-
-        Spacer(modifier = Modifier.height(24.dp))
         Button(
-            onClick = onSend,
+            onClick = onEmailSupport,
             colors = ButtonDefaults.buttonColors(containerColor = TraditionalGold),
             modifier = Modifier
                 .fillMaxWidth()
-                .height(48.dp),
+                .height(48.dp)
+                .testTag("forgot_email_support"),
             shape = RoundedCornerShape(12.dp)
         ) {
-            Text(tr("ផ្ញើតំណភ្ជាប់", "Send Link"), color = OnAccent, fontWeight = FontWeight.Bold)
-        }
-    }
-}
-
-@Composable
-fun OTPScreenContent(onBack: () -> Unit, onVerify: () -> Unit) {
-    val (NightBlack, DeepAmethyst, PlumSurface, PlumCard, DeepBorder, DeepMuted, SandText, GoldSubText, DimColor) = LocalAppColors.current
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(NightBlack)
-            .padding(24.dp)
-    ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            modifier = Modifier.clickable { onBack() }
-        ) {
-            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back", tint = TraditionalGold, modifier = Modifier.size(16.dp))
-            Text(tr("ត្រឡប់ក្រោយ", "Back"), color = TraditionalGold, fontSize = 11.sp)
-        }
-
-        Spacer(modifier = Modifier.height(30.dp))
-        Text(tr("បញ្ជាក់លេខកូដសម្ងាត់ OTP", "Verify OTP Code"), fontSize = 18.sp, fontWeight = FontWeight.Bold, color = SandText)
-        Text(tr("យើងបានផ្ញើលេខកូដសម្ងាត់ប្រាំមួយខ្ទង់ទៅសារទូរសព្ទរបស់អ្នក។", "We sent a 6-digit code to your phone."), fontSize = 11.sp, color = GoldSubText)
-
-        Spacer(modifier = Modifier.height(28.dp))
-        Row(
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            val otpList = listOf("8", "4", "2", "_", "_", "_")
-            otpList.forEach { char ->
-                Box(
-                    modifier = Modifier
-                        .weight(1f)
-                        .height(48.dp)
-                        .background(if (char == "_") PlumSurface else TraditionalGold.copy(0.15f), RoundedCornerShape(10.dp))
-                        .border(1.dp, if (char == "_") DeepBorder else TraditionalGold, RoundedCornerShape(10.dp)),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text(
-                        text = char,
-                        color = if (char == "_") DimColor else TraditionalGold,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 16.sp
-                    )
-                }
-            }
-        }
-
-        Spacer(modifier = Modifier.height(28.dp))
-        Button(
-            onClick = onVerify,
-            colors = ButtonDefaults.buttonColors(containerColor = TraditionalGold),
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(48.dp),
-            shape = RoundedCornerShape(12.dp)
-        ) {
-            Text(tr("ផ្ទៀងផ្ទាត់ និងចូល", "Verify & Sign In"), color = OnAccent, fontWeight = FontWeight.Bold)
-        }
-
-        Spacer(modifier = Modifier.height(18.dp))
-        Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-            Text(
-                text = tr("មិនទទួលបានលេខកូដ? ផ្ញើម្តងទៀត (42s)", "Didn't get the code? Resend (42s)"),
-                color = TraditionalGold,
-                fontSize = 11.sp
-            )
+            Text(tr("ផ្ញើអ៊ីមែលទៅផ្នែកជំនួយ", "Email support"), color = OnAccent, fontWeight = FontWeight.Bold)
         }
     }
 }

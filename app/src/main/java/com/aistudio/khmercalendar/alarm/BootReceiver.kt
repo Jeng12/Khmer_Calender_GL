@@ -24,5 +24,6 @@ class BootReceiver : BroadcastReceiver() {
             // Top the work-schedule reminder window back up after reboot.
             WorkScheduleScheduler.sync(context)
         } catch (_: Exception) {}
+        runCatching { SilaNotifier.sync(context) }
     }
 }

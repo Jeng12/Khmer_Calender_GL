@@ -1,0 +1,37 @@
+TITLE
+Khmer Calendar ប្រតិទិនខ្មែរ
+
+SHORT DESCRIPTION
+Khmer lunar calendar with holidays, Sila days, reminders and work shifts
+
+FULL DESCRIPTION
+Khmer Calendar shows the Khmer lunar date for every day, Cambodian holidays and Buddhist holy days, in Khmer or English. It works offline, without an account, and has no ads.
+
+CALENDAR
+• Khmer lunar date for each day: waxing (កើត) and waning (រោច) days, lunar month, Buddhist Era and animal year
+• Month view with holidays, notes and work shifts at a glance
+• Moon phases, for any date from 1900 to 2200
+
+HOLIDAYS AND SILA DAYS
+• Cambodian public holidays and Buddhist holy days, such as Khmer New Year, Visak Bochea and Pchum Ben
+• Sila day notices (ថ្ងៃសីល) at 6:00 AM on the 8th and 15th waxing days, the 8th waning day and the last day of each lunar month
+• Add your own holidays
+
+NOTES AND REMINDERS
+• Add notes and reminders to any day
+• Choose the alarm sound, a default reminder time and whether it rings until you dismiss it
+
+WORK SCHEDULE
+• Plan day, night and off shifts, with a reminder before each shift
+• Import a roster from a photo; the text is read on your phone
+• Salary and overtime calculator
+
+WIDGETS
+• Today's Khmer date, an agenda of your notes and events, and a countdown timer on your home screen
+
+YOUR DATA
+• Everything stays on your phone unless you choose to sign in
+• An optional account syncs notes, reminders, holidays and schedules between phones
+• Delete your data or your account at any time from Profile
+
+Khmer Calendar is an independent app and is not affiliated with the Royal Government of Cambodia. Holiday dates can change by government announcement.
