@@ -39,10 +39,11 @@ photos come from Android's photo picker), phone, SMS, `AD_ID`, `QUERY_ALL_PACKAG
 | Policy area | Status | Notes |
 | --- | --- | --- |
 | Target API level | Pass | `targetSdk 36`. Play raises the required level every year by 31 August, so check the [target API requirements](https://support.google.com/googleplay/android-developer/answer/11926878) before each update. |
-| Privacy policy | Ready once the web pages are online | `docs/privacy-policy.html` (Khmer and English). Linked in the app under Profile → Privacy policy; add the URL in Play Console. |
+| Privacy policy | Ready | Online at https://jeng12.github.io/Khmer_Calender_GL/privacy-policy.html (Khmer and English, from `docs/privacy-policy.html`). Linked in the app under Profile → Privacy policy; add the URL in Play Console. |
 | Data safety form | Answers prepared | [play-store/README.md](../play-store/README.md#data-safety-form). Account data is declared as optional, and ML Kit diagnostics are declared because Play counts data sent by SDKs. |
-| Account deletion | App and web: done. Server: to do | Profile → Delete account, and the [web page](delete-account.html) for people who no longer have the app. The server still answers `405` to `DELETE /auth/me`, so the app falls back to an email request; add the route as described in [SERVER_ACCOUNT_DELETION.md](SERVER_ACCOUNT_DELETION.md). |
+| Account deletion | Done | Profile → Delete account calls the server's `DELETE /auth/me` (live since 3 December 2026), and the [web page](delete-account.html) covers people who no longer have the app. See [SERVER_ACCOUNT_DELETION.md](SERVER_ACCOUNT_DELETION.md). |
 | User data in transit | Pass | HTTPS only; the app does not allow cleartext traffic. |
+| User data on the server | To do: merge [api-calender#8](https://github.com/Sophanit-Keo/api-calender/pull/8) | Until it is merged, any signed-in account can list every account's name and email through the web dashboard's team endpoints. The app itself only reads the signed-in person's own data. |
 | Notifications | Pass | Asked for in context, not at first launch. |
 | Exact alarms | Declare in Play Console | Choose the calendar use case. If Play does not accept it, see [below](#if-play-does-not-accept-use_exact_alarm). |
 | Foreground services | Not applicable | No foreground-service types declared. |

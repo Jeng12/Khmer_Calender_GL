@@ -15,6 +15,9 @@ Step by step, from this repository to the Play Store. Things you only do once ar
 
 Play checks that the privacy-policy and account-deletion links work.
 
+**Done (3 December 2026):** all three pages below load. The steps stay here in case Pages is
+ever switched off.
+
 1. Merge this branch into `main`.
 2. On GitHub: **Settings → Pages → Build and deployment → Source: Deploy from a branch →
    Branch: `main`, folder `/docs` → Save**.
@@ -29,9 +32,13 @@ and `docs/delete-account.html` to match.
 
 ## 2. Server (once)
 
-- Add the delete-account route: [SERVER_ACCOUNT_DELETION.md](SERVER_ACCOUNT_DELETION.md).
-  Until then, Delete account in the app falls back to an email request that you must
-  handle by hand within 30 days.
+- The delete-account route is live: [SERVER_ACCOUNT_DELETION.md](SERVER_ACCOUNT_DELETION.md).
+  Requests that people email from the deletion page still need deleting by hand within 30 days.
+- Merge the admin limit, [Sophanit-Keo/api-calender#8](https://github.com/Sophanit-Keo/api-calender/pull/8),
+  before the release. Until it is merged, anyone signed in to the API can list every account's
+  name and email. After merging, run `php artisan migrate --force` and
+  `php artisan user:admin <your email>` against the production database; until then the
+  dashboard's team views answer 403 for everyone.
 - Keep the API free of Vercel browser challenges (Attack Challenge Mode / bot rules),
   or sign-in and sync stop working in the app.
 

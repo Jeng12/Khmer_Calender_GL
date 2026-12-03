@@ -94,7 +94,7 @@ The Kotlin package is still `com.aistudio.khmercalendar`; the app ID on Google P
 | Step-by-step release guide | [docs/RELEASE.md](docs/RELEASE.md) |
 | Store texts, graphics, Data safety and App content answers | [play-store/](play-store/README.md) |
 | Policy checklist | [docs/PLAY_STORE_COMPLIANCE_CHECKLIST.md](docs/PLAY_STORE_COMPLIANCE_CHECKLIST.md) |
-| Server work for account deletion | [docs/SERVER_ACCOUNT_DELETION.md](docs/SERVER_ACCOUNT_DELETION.md) |
+| Server account deletion (live) and how to check it | [docs/SERVER_ACCOUNT_DELETION.md](docs/SERVER_ACCOUNT_DELETION.md) |
 | Website, privacy policy, delete-account page | `docs/`, served by GitHub Pages at https://jeng12.github.io/Khmer_Calender_GL/ |
 
 ---

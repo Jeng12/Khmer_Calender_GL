@@ -9,21 +9,21 @@ Authorization: Bearer <the user's token>
 Accept: application/json
 ```
 
-**Status (checked 2 December 2026): the route does not exist yet.** The server answers
-`405 The DELETE method is not supported for route v1/auth/me. Supported methods: GET, HEAD.`
-Until it is added, the app falls back to an email request: it opens the user's email
-app with a prefilled message to sophanitkeo1803@gmail.com, and you delete the account
-by hand within 30 days (the promise made on the [deletion page](delete-account.html)).
+**Status (checked 3 December 2026): live.** The route was added to the server in
+[Sophanit-Keo/api-calender#7](https://github.com/Sophanit-Keo/api-calender/pull/7). Production
+now answers `401` to a request without a token, where it used to answer `405`.
 
-## What the endpoint must do
+## What it deletes
 
-1. Authenticate the user from the bearer token (the same guard as `GET /auth/me`).
-2. Delete, in one transaction:
-   - the user row (name, email, password hash),
-   - everything the user owns: notes, calendar events/reminders, holiday events,
-     work shifts and work-schedule settings, and any other per-user rows,
-   - all of the user's API tokens.
-3. Answer `204 No Content` (or `200` with a JSON body). Any 2xx means "deleted" to the app.
+In one transaction, the server deletes:
+
+- the user row (name, email, password hash) and every API token,
+- the user's notes, calendar events, holiday events, work-schedule settings, cycles, days
+  and shift templates, and the schedule entries the user created.
+
+Schedule entries that someone else assigned to the user stay, without an assignee. Other
+people's roster days that used one of the user's shift templates stay, without the shift. The
+server answers `204 No Content`. The server README's "Delete Account" section has the details.
 
 | Answer | What the app does |
 | --- | --- |
@@ -31,49 +31,8 @@ by hand within 30 days (the promise made on the [deletion page](delete-account.h
 | 401, 403, 404, 405, 5xx | Offers to send the deletion request by email. |
 | No connection | Shows "Cannot reach the server" and keeps the account. |
 
-## Laravel example
-
-The API is Laravel with token auth (Sanctum), so this goes next to the existing
-`GET v1/auth/me` route, inside the same `auth:sanctum` group:
-
-```php
-// routes/api.php
-Route::delete('auth/me', [AccountController::class, 'destroy']);
-```
-
-```php
-// app/Http/Controllers/AccountController.php
-namespace App\Http\Controllers;
-
-use Illuminate\Http\Request;
-use Illuminate\Support\Facades\DB;
-
-class AccountController extends Controller
-{
-    public function destroy(Request $request)
-    {
-        $user = $request->user();
-
-        DB::transaction(function () use ($user) {
-            // Delete every table that stores this user's data.
-            // Rename these to your models / relations.
-            $user->notes()->delete();
-            $user->events()->delete();
-            $user->holidayEvents()->delete();
-            $user->workShifts()->delete();
-            $user->workScheduleSettings()->delete();
-
-            $user->tokens()->delete(); // revoke every Sanctum token
-            $user->delete();
-        });
-
-        return response()->noContent(); // 204
-    }
-}
-```
-
-If your foreign keys use `->cascadeOnDelete()`, deleting the user removes the related rows
-by itself and the per-table lines can go.
+People who no longer have the app use the [deletion page](delete-account.html), which asks
+them to email the request. Delete those accounts by hand within 30 days, as the page promises.
 
 ## Check it
 
