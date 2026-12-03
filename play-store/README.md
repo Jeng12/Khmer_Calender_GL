@@ -45,9 +45,11 @@ Choose **All or some functionality is restricted**, and add these instructions:
 > Signing in (Profile tab → "Sign in or create account") only adds sync between phones.
 > You can create a new account in the app, or use this test account:
 > email: `<test account email>` password: `<password>`.
-> Account deletion: Profile tab → "Delete account".
+> Account deletion: Profile tab → "Delete account" (please try it with a new account, not this
+> test account).
 
-Create the test account in the app first and do not delete it.
+Create the test account in the app first and do not delete it: reviewers sign in with it
+at every review.
 
 ### Ads
 **No**, the app does not contain ads.
