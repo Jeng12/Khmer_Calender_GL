@@ -43,7 +43,7 @@ photos come from Android's photo picker), phone, SMS, `AD_ID`, `QUERY_ALL_PACKAG
 | Data safety form | Answers prepared | [play-store/README.md](../play-store/README.md#data-safety-form). Account data is declared as optional, and ML Kit diagnostics are declared because Play counts data sent by SDKs. |
 | Account deletion | Done | Profile → Delete account calls the server's `DELETE /auth/me` (live since 3 December 2026), and the [web page](delete-account.html) covers people who no longer have the app. See [SERVER_ACCOUNT_DELETION.md](SERVER_ACCOUNT_DELETION.md). |
 | User data in transit | Pass | HTTPS only; the app does not allow cleartext traffic. |
-| User data on the server | To do: merge [api-calender#8](https://github.com/Sophanit-Keo/api-calender/pull/8) | Until it is merged, any signed-in account can list every account's name and email through the web dashboard's team endpoints. The app itself only reads the signed-in person's own data. |
+| User data on the server | Pass | Since [api-calender#8](https://github.com/Sophanit-Keo/api-calender/pull/8) (3 December 2026), only dashboard admins can see the team roster and schedule board. Everyone else reaches only their own data, which is all the app reads. |
 | Notifications | Pass | Asked for in context, not at first launch. |
 | Exact alarms | Declare in Play Console | Choose the calendar use case. If Play does not accept it, see [below](#if-play-does-not-accept-use_exact_alarm). |
 | Foreground services | Not applicable | No foreground-service types declared. |

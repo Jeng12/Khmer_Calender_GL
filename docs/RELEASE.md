@@ -34,11 +34,10 @@ and `docs/delete-account.html` to match.
 
 - The delete-account route is live: [SERVER_ACCOUNT_DELETION.md](SERVER_ACCOUNT_DELETION.md).
   Requests that people email from the deletion page still need deleting by hand within 30 days.
-- Merge the admin limit, [Sophanit-Keo/api-calender#8](https://github.com/Sophanit-Keo/api-calender/pull/8),
-  before the release. Until it is merged, anyone signed in to the API can list every account's
-  name and email. After merging, run `php artisan migrate --force` and
-  `php artisan user:admin <your email>` against the production database; until then the
-  dashboard's team views answer 403 for everyone.
+- The admin limit is live ([Sophanit-Keo/api-calender#8](https://github.com/Sophanit-Keo/api-calender/pull/8)):
+  only dashboard admins can see the team roster and schedule board. To make someone else an
+  admin, run `php artisan user:admin <their email>` against the production database, or in
+  the SQL console: `UPDATE users SET is_admin = 1 WHERE email = '<their email>';`
 - Keep the API free of Vercel browser challenges (Attack Challenge Mode / bot rules),
   or sign-in and sync stop working in the app.
 
