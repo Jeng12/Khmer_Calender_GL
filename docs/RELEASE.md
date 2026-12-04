@@ -4,7 +4,7 @@ Step by step, from this repository to the Play Store. Things you only do once ar
 
 | | |
 | --- | --- |
-| Play app ID | `com.jeng12.khmercalendar` (permanent: it can never change after the first upload) |
+| Play app ID | `com.sophanit.khmercalender` (permanent: it can never change after the first upload) |
 | Version | `versionCode 1`, `versionName 1.0.0` in `app/build.gradle.kts` |
 | Privacy policy | https://jeng12.github.io/Khmer_Calender_GL/privacy-policy.html |
 | Account deletion | https://jeng12.github.io/Khmer_Calender_GL/delete-account.html |
@@ -14,6 +14,9 @@ Step by step, from this repository to the Play Store. Things you only do once ar
 ## 1. Get the web pages online (once)
 
 Play checks that the privacy-policy and account-deletion links work.
+
+**Done (3 December 2026):** all three pages below load. The steps stay here in case Pages is
+ever switched off.
 
 1. Merge this branch into `main`.
 2. On GitHub: **Settings → Pages → Build and deployment → Source: Deploy from a branch →
@@ -29,9 +32,12 @@ and `docs/delete-account.html` to match.
 
 ## 2. Server (once)
 
-- Add the delete-account route: [SERVER_ACCOUNT_DELETION.md](SERVER_ACCOUNT_DELETION.md).
-  Until then, Delete account in the app falls back to an email request that you must
-  handle by hand within 30 days.
+- The delete-account route is live: [SERVER_ACCOUNT_DELETION.md](SERVER_ACCOUNT_DELETION.md).
+  Requests that people email from the deletion page still need deleting by hand within 30 days.
+- The admin limit is live ([Sophanit-Keo/api-calender#8](https://github.com/Sophanit-Keo/api-calender/pull/8)):
+  only dashboard admins can see the team roster and schedule board. To make someone else an
+  admin, run `php artisan user:admin <their email>` against the production database, or in
+  the SQL console: `UPDATE users SET is_admin = 1 WHERE email = '<their email>';`
 - Keep the API free of Vercel browser challenges (Attack Challenge Mode / bot rules),
   or sign-in and sync stop working in the app.
 

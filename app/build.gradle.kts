@@ -26,7 +26,7 @@ android {
 
   defaultConfig {
     // Permanent Google Play ID: it can never change once the app is published.
-    applicationId = "com.jeng12.khmercalendar"
+    applicationId = "com.sophanit.khmercalender"
     minSdk = 24
     targetSdk = 36
     // Increase versionCode by 1 for every upload to Play; versionName is what users see.
