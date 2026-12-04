@@ -11,7 +11,7 @@ Play Console answers in [play-store/README.md](../play-store/README.md).
 
 | | |
 | --- | --- |
-| App ID | `com.jeng12.khmercalendar` |
+| App ID | `com.sophanit.khmercalender` |
 | SDK levels | `minSdk 24`, `targetSdk 36` |
 | Account | Optional. The app opens straight into the calendar. Without an account it sends nothing to the developer's server, and holidays come from data built into the app. |
 | Server | `https://api-calender-sigma.vercel.app/api/v1` (HTTPS, bearer tokens), used only when the user signs in. With sync on, it stores the user's notes, reminders, custom holidays and work schedules. |

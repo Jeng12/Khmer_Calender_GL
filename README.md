@@ -83,7 +83,7 @@ play-store/       Play Console texts, graphics and form answers
 ```
 
 The Kotlin package is still `com.aistudio.khmercalendar`; the app ID on Google Play is
-`com.jeng12.khmercalendar` (set in `app/build.gradle.kts`).
+`com.sophanit.khmercalender` (set in `app/build.gradle.kts`).
 
 ---
 
