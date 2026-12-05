@@ -8,7 +8,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.datastore.preferences.core.Preferences
-import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.glance.GlanceId
 import androidx.glance.GlanceModifier
 import androidx.glance.ImageProvider
@@ -18,17 +17,14 @@ import androidx.glance.action.actionParametersOf
 import androidx.glance.action.clickable
 import androidx.glance.appwidget.AndroidRemoteViews
 import androidx.glance.appwidget.GlanceAppWidget
-import androidx.glance.appwidget.GlanceAppWidgetManager
 import androidx.glance.appwidget.GlanceAppWidgetReceiver
 import androidx.glance.appwidget.SizeMode
-import androidx.glance.appwidget.state.updateAppWidgetState
 import androidx.glance.currentState
 import androidx.glance.appwidget.action.ActionCallback
 import androidx.glance.appwidget.action.actionRunCallback
 import androidx.glance.appwidget.lazy.LazyColumn
 import androidx.glance.appwidget.lazy.items
 import androidx.glance.appwidget.provideContent
-import androidx.glance.appwidget.updateAll
 import androidx.glance.background
 import androidx.glance.layout.Alignment
 import androidx.glance.layout.Box
@@ -90,21 +86,12 @@ object TimerWidgetState {
     /**
      * Glance keeps the widget composition alive in a session and only
      * recomposes when its own state changes — plain SharedPreferences reads
-     * are invisible to it, so update() alone re-sends the stale UI. Bumping a
-     * nonce through the widget state forces a real recomposition, which then
-     * re-reads the prefs above. Call after every state change.
+     * are invisible to it, so update() alone re-sends the stale UI. Refreshing
+     * bumps a nonce in the widget state ([WidgetPrefs.REFRESH_KEY]), which forces
+     * a real recomposition that re-reads the prefs above. Call after every
+     * state change.
      */
-    val NONCE_KEY = longPreferencesKey("timer_ui_nonce")
-
-    suspend fun refreshWidgets(ctx: Context) {
-        val widget = KhmerTimerWidget()
-        GlanceAppWidgetManager(ctx).getGlanceIds(KhmerTimerWidget::class.java).forEach { id ->
-            updateAppWidgetState(ctx, id) { prefs ->
-                prefs[NONCE_KEY] = System.nanoTime()
-            }
-        }
-        widget.updateAll(ctx)
-    }
+    suspend fun refreshWidgets(ctx: Context) = WidgetPrefs.refreshWidget(ctx, KhmerTimerWidget())
 }
 
 /** Wrap any value onto the 0..60 minute wheel (…59, 60, 0, 1…). */
@@ -173,7 +160,7 @@ class KhmerTimerWidget : GlanceAppWidget() {
             // Reading the nonce ties this composition to the widget state, so
             // refreshWidgets() forces a real recomposition (fresh prefs reads).
             @Suppress("UNUSED_VARIABLE")
-            val uiNonce = currentState<Preferences>()[TimerWidgetState.NONCE_KEY]
+            val uiNonce = currentState<Preferences>()[WidgetPrefs.REFRESH_KEY]
             val lang = WidgetPrefs.resolveLang(ctx)
             val style = styleFor(ctx)
             val endMs = TimerWidgetState.endMs(ctx)

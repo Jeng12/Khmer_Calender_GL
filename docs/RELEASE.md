@@ -5,7 +5,7 @@ Step by step, from this repository to the Play Store. Things you only do once ar
 | | |
 | --- | --- |
 | Play app ID | `com.sophanit.khmercalender` (permanent: it can never change after the first upload) |
-| Version | `versionCode 1`, `versionName 1.0.0` in `app/build.gradle.kts` |
+| Version | `versionCode 2`, `versionName 1.0.1` in `app/build.gradle.kts` |
 | Privacy policy | https://jeng12.github.io/Khmer_Calender_GL/privacy-policy.html |
 | Account deletion | https://jeng12.github.io/Khmer_Calender_GL/delete-account.html |
 | Support email | sophanitkeo1803@gmail.com |

@@ -53,6 +53,11 @@
             </intent-filter>
         </receiver>
 
+        <!-- Moves the calendar and agenda widgets to the new day just after midnight. -->
+        <receiver
+            android:name=".widget.WidgetDayChangeReceiver"
+            android:exported="false" />
+
         <receiver
             android:name=".widget.KhmerCalendarWidgetReceiver"
             android:exported="true">
