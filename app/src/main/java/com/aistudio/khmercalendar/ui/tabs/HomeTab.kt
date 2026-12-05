@@ -162,7 +162,7 @@ fun HomeTabContent(onTabSelect: (AppTab) -> Unit) {
                 }
                 Column {
                     Text(tr("ប្រតិទិនចន្ទគតិខ្មែរ", "Khmer Lunar Calendar"), fontSize = 18.sp, fontWeight = FontWeight.Bold, color = SandText)
-                    Text("KHMER LUNAR CALENDAR · OFFICIAL v2", fontSize = 9.sp, color = TraditionalGold, letterSpacing = 1.sp, fontWeight = FontWeight.Bold)
+                    Text(tr("ចន្ទគតិ · សុរិយគតិ · ថ្ងៃឈប់សម្រាក", "LUNAR · SOLAR · HOLIDAYS"), fontSize = 9.sp, color = TraditionalGold, letterSpacing = 1.sp, fontWeight = FontWeight.Bold)
                 }
             }
         }
@@ -362,7 +362,7 @@ fun HomeTabContent(onTabSelect: (AppTab) -> Unit) {
                                 Text("\uD83C\uDF89", fontSize = 16.sp)
                             }
                             Column(modifier = Modifier.weight(1f)) {
-                                Text(localizeDual(lang, ev.name), fontSize = 12.sp, color = SandText, fontWeight = FontWeight.Bold, maxLines = 1)
+                                Text(holidayName(lang, ev.name), fontSize = 12.sp, color = SandText, fontWeight = FontWeight.Bold, maxLines = 1)
                                 Text("${num(lang, ev.day)} ${gregMonth(lang, ev.month - 1)} \u00B7 $whenText", fontSize = 9.sp, color = TraditionalGold)
                             }
                             Text("\u203A", fontSize = 18.sp, color = TraditionalGold, fontWeight = FontWeight.Bold)

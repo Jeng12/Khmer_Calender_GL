@@ -43,7 +43,7 @@ import com.aistudio.khmercalendar.data.AppStore
 import com.aistudio.khmercalendar.data.WorkCycleEngine
 import com.aistudio.khmercalendar.core.AppLanguage
 import com.aistudio.khmercalendar.core.gregMonth
-import com.aistudio.khmercalendar.core.localizeDual
+import com.aistudio.khmercalendar.core.holidayName
 import com.aistudio.khmercalendar.core.lunarDayLabel
 import com.aistudio.khmercalendar.core.lunarMonth
 import com.aistudio.khmercalendar.core.num
@@ -367,7 +367,7 @@ private fun MediumLayout(ui: WidgetUi) {
                     item { Text(noHolidaysText(lang), style = TextStyle(color = cp(s.dim), fontSize = 10.sp)) }
                 } else {
                     items(ui.data.upcoming) { h ->
-                        IconLine("⛱️", "${num(lang, h.day)} ${gregMonth(lang, h.month - 1)} · ${localizeDual(lang, h.name)}", s)
+                        IconLine("⛱️", "${num(lang, h.day)} ${gregMonth(lang, h.month - 1)} · ${holidayName(lang, h.name)}", s)
                     }
                 }
                 
@@ -518,7 +518,7 @@ private fun LargeLayout(ui: WidgetUi) {
                         style = TextStyle(color = cp(s.sub), fontSize = 11.sp), maxLines = 1)
                 }
                 items(ui.data.upcoming) { h ->
-                    Text("⛱️ ${num(lang, h.day)} ${gregMonth(lang, h.month - 1)} · ${localizeDual(lang, h.name)}",
+                    Text("⛱️ ${num(lang, h.day)} ${gregMonth(lang, h.month - 1)} · ${holidayName(lang, h.name)}",
                         style = TextStyle(color = cp(s.sub), fontSize = 11.sp), maxLines = 1)
                 }
                 items(ui.data.notes) { note ->

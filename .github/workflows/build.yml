@@ -1,4 +1,4 @@
-name: Build Debug APK
+name: Build and test
 
 on:
   push:
@@ -7,11 +7,14 @@ on:
     branches: [ main ]
   workflow_dispatch:
 
+permissions:
+  contents: read
+
 jobs:
   build:
-    name: Build APK
+    name: Unit tests and debug APK
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 40
 
     steps:
       - name: Checkout code
@@ -39,13 +42,14 @@ jobs:
             base64 -d debug.keystore.base64 > debug.keystore
           fi
 
-      - name: Create .env file
-        run: |
-          echo "GEMINI_API_KEY=${{ secrets.GEMINI_API_KEY }}" > .env
-          [ -z "${{ secrets.GEMINI_API_KEY }}" ] && echo "GEMINI_API_KEY=MY_GEMINI_API_KEY" > .env || true
-
       - name: Grant execute permission to gradlew
         run: chmod +x gradlew
+
+      - name: Unit tests
+        id: tests
+        run: |
+          set -o pipefail
+          ./gradlew testDebugUnitTest --no-daemon --stacktrace 2>&1 | tee test.log
 
       - name: Build debug APK
         id: build
@@ -53,25 +57,38 @@ jobs:
           set -o pipefail
           ./gradlew assembleDebug --no-daemon --stacktrace 2>&1 | tee build.log
 
-      - name: Report build failure
-        if: failure() && steps.build.outcome == 'failure'
+      - name: Report failure
+        if: failure()
         run: |
-          {
-            echo "## Build failure (last 100 log lines)"
-            echo '```'
-            tail -n 100 build.log
-            echo '```'
-          } >> "$GITHUB_STEP_SUMMARY"
-          # Surface key error lines as annotations (readable via the public check-runs API)
-          grep -nE "e: |error: |FAILURE:|What went wrong|Caused by:|Unresolved reference|Could not (resolve|find)|> Task .* FAILED|Compilation error" build.log \
-            | head -n 50 | while IFS= read -r line; do echo "::error::${line}"; done
+          for log in test.log build.log; do
+            [ -f "$log" ] || continue
+            {
+              echo "## $log (last 100 lines)"
+              echo '```'
+              tail -n 100 "$log"
+              echo '```'
+            } >> "$GITHUB_STEP_SUMMARY"
+            # Surface key error lines as annotations (readable via the public check-runs API)
+            grep -nE "e: |error: |FAILURE:|What went wrong|Caused by:|Unresolved reference|Could not (resolve|find)|> Task .* FAILED|Compilation error| FAILED$" "$log" \
+              | head -n 50 | while IFS= read -r line; do echo "::error::${line}"; done
+          done
 
-      - name: Upload build log
+      - name: Upload test reports
+        if: failure() && steps.tests.outcome == 'failure'
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-reports
+          path: app/build/reports/tests/testDebugUnitTest
+          retention-days: 7
+
+      - name: Upload logs
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: build-log
-          path: build.log
+          name: build-logs
+          path: |
+            test.log
+            build.log
           retention-days: 7
 
       - name: Upload APK artifact

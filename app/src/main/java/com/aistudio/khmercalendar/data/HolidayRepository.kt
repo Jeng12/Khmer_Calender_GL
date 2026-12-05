@@ -149,7 +149,7 @@ object HolidayRepository {
                 val name = day.holiday ?: return@mapNotNull null
                 Holiday(
                     nameKh = name,
-                    nameEn = name,
+                    nameEn = KhmerCalendarHelper.holidayNameEn(name) ?: name,
                     date = LocalDate.of(day.year, day.month, day.day),
                     type = typeFromBuiltInHoliday(name),
                     description = null,

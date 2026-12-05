@@ -840,7 +840,15 @@ object AppStore {
     }
 
     // ── util ─────────────────────────────────────────────────────────────────
-    fun isCloudSyncEnabled(c: Context): Boolean = settings(c).getBoolean("cloud_sync_enabled", true)
+    /** The user's sync switch in Profile. It is remembered while signed out. */
+    fun isCloudSyncPreferred(c: Context): Boolean = settings(c).getBoolean("cloud_sync_enabled", true)
+
+    /**
+     * Whether data should sync with the Calendar API right now: only for a
+     * signed-in user who has not turned sync off. Guests never touch the network
+     * for their data; everything stays on the phone.
+     */
+    fun isCloudSyncEnabled(c: Context): Boolean = isCloudSyncPreferred(c) && AuthStore.isSignedIn(c)
 
     fun setCloudSyncEnabled(c: Context, enabled: Boolean) {
         settings(c).edit().putBoolean("cloud_sync_enabled", enabled).apply()
@@ -868,6 +876,7 @@ object AppStore {
             .remove("reminder_default_minutes")
             .remove("next_request_code")
             .remove("logged_out")
+            .remove("member_since")
             .apply()
     }
 

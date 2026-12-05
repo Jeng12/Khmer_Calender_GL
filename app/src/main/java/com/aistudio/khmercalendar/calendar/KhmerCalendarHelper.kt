@@ -14,7 +14,12 @@ data class KhmerDate(
     val zodiac: String,          // "ឆ្នាំдето"
     val BE: Int,                 // 2570
     val moonEmoji: String,       // "🌕"
-    val holiday: String?         // E.g. "វិសាខបូជា"
+    val holiday: String?,        // E.g. "វិសាខបូជា"
+    /**
+     * Buddhist precept day (ថ្ងៃសីល): ៨ and ១៥ កើត, ៨ រោច, and the last day of the
+     * waning fortnight (១៤ រោច in a 29-day month, ១៥ រោច in a 30-day month).
+     */
+    val isSilaDay: Boolean = false
 )
 
 object KhmerCalendarHelper {
@@ -201,6 +206,9 @@ object KhmerCalendarHelper {
         val isWaxing  = offset < 15
 
         val displayLunarDay = if (isWaxing) offset + 1 else offset - 14
+        val isLastDayOfMonth = offset == ms.length - 1
+        val isSilaDay = (isWaxing && (displayLunarDay == 8 || displayLunarDay == 15)) ||
+            (!isWaxing && (displayLunarDay == 8 || isLastDayOfMonth))
 
         // The Buddhist Era advances the day after Visak Bochea; the animal year
         // advances at Khmer New Year in mid-April.
@@ -259,8 +267,34 @@ object KhmerCalendarHelper {
             zodiac = zodiac,
             BE = be,
             moonEmoji = moonEmoji,
-            holiday = holiday
+            holiday = holiday,
+            isSilaDay = isSilaDay
         )
+    }
+
+    /** English names of the built-in holidays reported in [KhmerDate.holiday]. */
+    private val HOLIDAY_NAMES_EN = mapOf(
+        "បុណ្យមាឃបូជា (Meak Bochea)" to "Meak Bochea Day",
+        "បុណ្យវិសាខបូជា (Visak Bochea)" to "Visak Bochea Day",
+        "បុណ្យភ្ជុំបិណ្ឌ (Pchum Ben)" to "Pchum Ben Festival",
+        "បុណ្យអុំទូក (Water Festival)" to "Water Festival",
+        "ចូលឆ្នាំថ្មីប្រពៃណីជាតិ" to "Khmer New Year",
+        "ទិវាបុណ្យឯករាជ្យជាតិ" to "Independence Day",
+        "ទិវាជ័យជម្នះលើរបបប្រល័យពូជសាសន៍" to "Victory over Genocide Day",
+        "ទិវាពលកម្មអន្តរជាតិ" to "International Labour Day",
+        "ព្រះរាជពិធីបុណ្យចម្រើនព្រះជន្ម សម្តេចម៉ែ" to "Queen Mother's Birthday",
+        "ទិវារដ្ឋធម្មនុញ្ញ" to "Constitution Day",
+        "ទិវាគោរពព្រះវិញ្ញាណក្ខន្ធ ព្រះបរមរតនកោដ្ឋ" to "King Father Norodom Sihanouk Commemoration Day",
+        "ព្រះរាជពិធីគ្រងព្រះបរមរាជសម្បត្តិ ព្រះមហាក្សត្រ" to "King's Coronation Day"
+    )
+
+    /**
+     * English name for a [KhmerDate.holiday] value (two holidays on one day are
+     * joined by " · "), or null when the name is not a built-in holiday.
+     */
+    fun holidayNameEn(name: String): String? {
+        val parts = name.split(" · ").map { HOLIDAY_NAMES_EN[it.trim()] ?: return null }
+        return parts.joinToString(" · ")
     }
 
     fun toKhmerNumeral(n: Int): String {

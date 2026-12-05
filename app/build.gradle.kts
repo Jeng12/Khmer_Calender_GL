@@ -11,26 +11,36 @@ plugins {
   alias(libs.plugins.roborazzi)
 }
 
+// Upload key for Google Play. CI passes it through environment variables (see
+// .github/workflows/release.yml); locally you can set the same variables, or keep
+// the keystore at <project>/my-upload-key.jks (it is git-ignored).
+val uploadKeystore = file(System.getenv("KEYSTORE_PATH") ?: "${rootDir}/my-upload-key.jks")
+val hasUploadKey = uploadKeystore.exists() &&
+  !System.getenv("STORE_PASSWORD").isNullOrBlank() &&
+  !System.getenv("KEY_PASSWORD").isNullOrBlank()
+
 android {
+  // The Kotlin package stays com.aistudio.khmercalendar; the Play Store ID is applicationId.
   namespace = "com.aistudio.khmercalendar"
   compileSdk = 36
 
   defaultConfig {
-    applicationId = "com.aistudio.khmercalendar.fksajr"
+    // Permanent Google Play ID: it can never change once the app is published.
+    applicationId = "com.sophanit.khmercalender"
     minSdk = 24
     targetSdk = 36
+    // Increase versionCode by 1 for every upload to Play; versionName is what users see.
     versionCode = 1
-    versionName = "1.0"
+    versionName = "1.0.0"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }
 
   signingConfigs {
     create("release") {
-      val keystorePath = System.getenv("KEYSTORE_PATH") ?: "${rootDir}/my-upload-key.jks"
-      storeFile = file(keystorePath)
+      storeFile = uploadKeystore
       storePassword = System.getenv("STORE_PASSWORD")
-      keyAlias = "upload"
+      keyAlias = System.getenv("KEY_ALIAS")?.takeIf { it.isNotBlank() } ?: "upload"
       keyPassword = System.getenv("KEY_PASSWORD")
     }
     create("debugConfig") {
@@ -54,14 +64,10 @@ android {
       isShrinkResources = true
       proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
       // Sign with the upload key when it and its passwords are available.
-      // Without them (a fresh clone, CI without secrets) fall back to the debug
-      // key so the release build still completes; such an APK is for testing
-      // only and cannot be uploaded to Play.
-      val uploadKey = signingConfigs.getByName("release")
-      val hasUploadKey = uploadKey.storeFile?.exists() == true &&
-        !System.getenv("STORE_PASSWORD").isNullOrBlank() &&
-        !System.getenv("KEY_PASSWORD").isNullOrBlank()
-      signingConfig = if (hasUploadKey) uploadKey else signingConfigs.getByName("debugConfig")
+      // Without them (a fresh clone, CI without secrets) a release APK is signed
+      // with the debug key so it can still be tested; such an APK cannot go to
+      // Play, and building the Play bundle (bundleRelease) is refused below.
+      signingConfig = if (hasUploadKey) signingConfigs.getByName("release") else signingConfigs.getByName("debugConfig")
     }
     debug {
       signingConfig = signingConfigs.getByName("debugConfig")
@@ -78,6 +84,24 @@ android {
   }
   testOptions { unitTests { isIncludeAndroidResources = true } }
 }
+
+// A Play bundle signed with the public debug key would be rejected by Play (or,
+// as a first upload, would make that key the app's upload key). Stop before
+// packaging the bundle when the upload key is missing.
+val checkUploadKey = tasks.register("checkUploadKey") {
+  val configured = hasUploadKey
+  val keystorePath = uploadKeystore.path
+  doLast {
+    if (!configured) {
+      throw GradleException(
+        "No upload key: bundleRelease needs the keystore at $keystorePath (or KEYSTORE_PATH) " +
+          "and the STORE_PASSWORD and KEY_PASSWORD environment variables. See docs/RELEASE.md."
+      )
+    }
+  }
+}
+tasks.named { it == "packageReleaseBundle" || it == "signReleaseBundle" || it == "bundleRelease" }
+  .configureEach { dependsOn(checkUploadKey) }
 
 dependencies {
   implementation(platform(libs.androidx.compose.bom))

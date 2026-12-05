@@ -37,6 +37,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import android.Manifest
@@ -111,26 +112,40 @@ fun KhmerCalendarApp() {
 
     fun enterMainApp(session: AuthStore.Session) {
         authSession = session
-        val memberSince = session.createdAt?.take(4)?.toIntOrNull() ?: 2024
+        val memberSince = session.createdAt?.take(4)?.toIntOrNull() ?: java.time.LocalDate.now().year
         langPrefs.edit()
             .putString("user_name", session.displayName)
             .putInt("member_since", memberSince)
             .putBoolean("logged_out", false)
             .apply()
+        // Back to where sign-in was opened from (Profile), now showing the account.
         screenState = AppScreen.MAIN_APP
-        currentTab = AppTab.CALENDAR
     }
 
-    // Splash Timer — require a saved local account/session before opening data screens.
+    fun authErrorText(error: AuthStore.AuthResult.Error): String =
+        if (appLanguage == AppLanguage.EN) error.message else error.messageKm
+
+    // An account is optional: the splash always opens the calendar. Sign-in is
+    // offered from Profile for people who want to sync between devices.
     LaunchedEffect(screenState) {
         if (screenState == AppScreen.SPLASH) {
-            delay(1800)
-            screenState = if (authSession != null) AppScreen.MAIN_APP else AppScreen.LOGIN
+            delay(1000)
+            screenState = AppScreen.MAIN_APP
         }
     }
 
-    LaunchedEffect(screenState) {
+    // The login screens are reached from Profile, so Back returns there.
+    BackHandler(enabled = screenState == AppScreen.LOGIN && !authInProgress) {
+        screenState = AppScreen.MAIN_APP
+    }
+    BackHandler(enabled = (screenState == AppScreen.REGISTER || screenState == AppScreen.FORGOT) && !authInProgress) {
+        screenState = AppScreen.LOGIN
+    }
+
+    // Explain what sync uploads the first time someone signs in.
+    LaunchedEffect(screenState, authSession) {
         if (screenState == AppScreen.MAIN_APP &&
+            authSession != null &&
             !langPrefs.getBoolean("cloud_sync_disclosure_seen", false)
         ) {
             showCloudSyncDisclosure = true
@@ -147,6 +162,7 @@ fun KhmerCalendarApp() {
     LaunchedEffect(Unit) {
         com.aistudio.khmercalendar.data.AppStore.migrateLegacyTemplate(context)
         com.aistudio.khmercalendar.alarm.WorkScheduleScheduler.sync(context)
+        com.aistudio.khmercalendar.alarm.SilaNotifier.sync(context)
     }
 
     LaunchedEffect(screenState, authSession) {
@@ -186,7 +202,7 @@ fun KhmerCalendarApp() {
                 when (currentScreen) {
                     AppScreen.SPLASH -> SplashScreenContent()
                     AppScreen.LOGIN -> LoginScreenContent(
-                        onSignIn = {},
+                        onBack = { screenState = AppScreen.MAIN_APP },
                         onSignUp = { screenState = AppScreen.REGISTER },
                         onForgot = { screenState = AppScreen.FORGOT },
                         isSubmitting = authInProgress,
@@ -196,7 +212,7 @@ fun KhmerCalendarApp() {
                                 scope.launch {
                                     when (val result = AuthStore.signIn(context, email, password)) {
                                         is AuthStore.AuthResult.Success -> enterMainApp(result.session)
-                                        is AuthStore.AuthResult.Error -> Toast.makeText(context, result.message, Toast.LENGTH_SHORT).show()
+                                        is AuthStore.AuthResult.Error -> Toast.makeText(context, authErrorText(result), Toast.LENGTH_LONG).show()
                                     }
                                     authInProgress = false
                                 }
@@ -205,15 +221,15 @@ fun KhmerCalendarApp() {
                     )
                     AppScreen.REGISTER -> RegisterScreenContent(
                         onBack = { screenState = AppScreen.LOGIN },
-                        onRegister = {},
                         isSubmitting = authInProgress,
+                        onOpenPrivacyPolicy = { context.openUrl(AppLinks.PRIVACY_POLICY_URL) },
                         onSubmit = { firstName, lastName, email, password ->
                             if (!authInProgress) {
                                 authInProgress = true
                                 scope.launch {
                                     when (val result = AuthStore.register(context, firstName, lastName, email, password)) {
                                         is AuthStore.AuthResult.Success -> enterMainApp(result.session)
-                                        is AuthStore.AuthResult.Error -> Toast.makeText(context, result.message, Toast.LENGTH_SHORT).show()
+                                        is AuthStore.AuthResult.Error -> Toast.makeText(context, authErrorText(result), Toast.LENGTH_LONG).show()
                                     }
                                     authInProgress = false
                                 }
@@ -222,9 +238,15 @@ fun KhmerCalendarApp() {
                     )
                     AppScreen.FORGOT -> ForgotScreenContent(
                         onBack = { screenState = AppScreen.LOGIN },
-                        onSend = {
-                            Toast.makeText(context, "Password reset is local-only in this build. Create a new account if needed.", Toast.LENGTH_LONG).show()
-                            screenState = AppScreen.LOGIN
+                        onEmailSupport = {
+                            val opened = context.composeSupportEmail(
+                                subject = "Password reset request - Khmer Calendar",
+                                body = "Please help me reset the password for my Khmer Calendar account.\n\n" +
+                                    "(Send this from the email address you registered with.)"
+                            )
+                            if (!opened) {
+                                Toast.makeText(context, AppLinks.SUPPORT_EMAIL, Toast.LENGTH_LONG).show()
+                            }
                         }
                     )
                     AppScreen.MAIN_APP -> MainAppLayout(
@@ -247,12 +269,22 @@ fun KhmerCalendarApp() {
                         },
                         selectedHolidayFilter = selectedHolidayFilter,
                         onHolidayFilterChange = { selectedHolidayFilter = it },
+                        session = authSession,
+                        onSignIn = { screenState = AppScreen.LOGIN },
                         onLogOut = {
+                            // Signing out keeps the app and this phone's data; only sync stops.
                             AuthStore.signOut(context)
                             authSession = null
                             CalendarApiRepository.setAuthSession(null)
-                            screenState = AppScreen.LOGIN
-                            currentTab = AppTab.HOME
+                            Toast.makeText(
+                                context,
+                                tr(appLanguage, "បានចាកចេញពីគណនី", "Signed out"),
+                                Toast.LENGTH_SHORT
+                            ).show()
+                        },
+                        onAccountDeleted = {
+                            authSession = null
+                            CalendarApiRepository.setAuthSession(null)
                         },
                         isDarkMode = isDarkMode,
                         onDarkModeToggle = { enabled -> isDarkMode = enabled; langPrefs.edit().putBoolean("dark_mode", enabled).apply() },
@@ -269,10 +301,14 @@ fun KhmerCalendarApp() {
             if (showCloudSyncDisclosure) {
                 AlertDialog(
                     onDismissRequest = {},
-                    title = { Text("Database sync", color = C.text) },
+                    title = { Text(tr(appLanguage, "ធ្វើសមកាលកម្មទិន្នន័យ", "Cloud sync"), color = C.text) },
                     text = {
                         Text(
-                            "This app can sync notes, reminders, work schedules, and custom holidays with api-calender-sigma.vercel.app. You can turn sync off now or later in Profile.",
+                            tr(
+                                appLanguage,
+                                "ពេលបើកសមកាលកម្ម កំណត់ត្រា ការរំលឹក កាលវិភាគការងារ និងថ្ងៃឈប់សម្រាកផ្ទាល់ខ្លួនរបស់អ្នក នឹងត្រូវរក្សាទុកក្នុងម៉ាស៊ីនមេរបស់យើង (api-calender-sigma.vercel.app) ដើម្បីអោយអ្នកប្រើវាលើឧបករណ៍ផ្សេងទៀតបាន។ អ្នកអាចបិទវាឥឡូវនេះ ឬពេលក្រោយក្នុងផ្ទាំងប្រវត្តិរូប។",
+                                "With sync on, your notes, reminders, work schedules and custom holidays are stored on our server (api-calender-sigma.vercel.app) so you can use them on your other devices. You can turn sync off now or later in Profile."
+                            ),
                             color = C.subText,
                             fontSize = 12.sp,
                             lineHeight = 17.sp
@@ -287,7 +323,7 @@ fun KhmerCalendarApp() {
                                 scope.launch { SyncRepository.syncPending(context) }
                             }
                         ) {
-                            Text("Keep sync on", color = TraditionalGold, fontWeight = FontWeight.Bold)
+                            Text(tr(appLanguage, "បើកសមកាលកម្ម", "Keep sync on"), color = TraditionalGold, fontWeight = FontWeight.Bold)
                         }
                     },
                     dismissButton = {
@@ -298,7 +334,7 @@ fun KhmerCalendarApp() {
                                 showCloudSyncDisclosure = false
                             }
                         ) {
-                            Text("Turn off", color = C.subText)
+                            Text(tr(appLanguage, "បិទ", "Turn off"), color = C.subText)
                         }
                     },
                     containerColor = C.surface,
@@ -332,7 +368,10 @@ fun MainAppLayout(
     isDarkMode: Boolean = true,
     onDarkModeToggle: (Boolean) -> Unit = {},
     appLanguage: AppLanguage = AppLanguage.KM,
-    onLanguageChange: (AppLanguage) -> Unit = {}
+    onLanguageChange: (AppLanguage) -> Unit = {},
+    session: AuthStore.Session? = null,
+    onSignIn: () -> Unit = {},
+    onAccountDeleted: () -> Unit = {}
 ) {
     val C = LocalAppColors.current
     Scaffold(
@@ -374,7 +413,10 @@ fun MainAppLayout(
                         onDarkModeToggle = onDarkModeToggle,
                         appLanguage = appLanguage,
                         onLanguageChange = onLanguageChange,
-                        onOpenSchedule = { onTabChange(AppTab.SCHEDULE) }
+                        onOpenSchedule = { onTabChange(AppTab.SCHEDULE) },
+                        session = session,
+                        onSignIn = onSignIn,
+                        onAccountDeleted = onAccountDeleted
                     )
                 }
             }
