@@ -8,6 +8,7 @@ import androidx.compose.ui.unit.sp
 import androidx.glance.GlanceId
 import androidx.glance.GlanceModifier
 import androidx.glance.LocalContext
+import androidx.glance.action.clickable
 import androidx.glance.appwidget.GlanceAppWidget
 import androidx.glance.appwidget.GlanceAppWidgetReceiver
 import androidx.glance.appwidget.SizeMode
@@ -31,8 +32,6 @@ import com.aistudio.khmercalendar.core.gregMonth
 import com.aistudio.khmercalendar.core.num
 import com.aistudio.khmercalendar.data.AppStore
 import com.aistudio.khmercalendar.core.numStr
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
 import java.util.Calendar
 
 /** A note or reminder, ready to render. [hour] = -1 for notes (no time). */
@@ -122,12 +121,12 @@ class KhmerAgendaWidget : GlanceAppWidget() {
     override val sizeMode = SizeMode.Exact
 
     override suspend fun provideGlance(context: Context, id: GlanceId) {
-        val initial = withContext(Dispatchers.IO) { load(context) }
+        // Reloaded on every WidgetPrefs.refresh(): reading the items only once,
+        // here, left new notes and events off the widget while Glance kept the
+        // session open.
+        val data = RefreshingData.start(context, id) { load(context) }
         provideContent {
-            // Reloaded on every WidgetPrefs.refresh(): reading the items only
-            // before the composition left new notes and events off the widget
-            // while Glance kept the session open.
-            val (items, lang, style) = rememberRefreshing(initial) { load(context) }
+            val (items, lang, style) = data.current()
             GlassRoot(LocalContext.current, style.bgRes) {
                 AgendaBody(items, lang, style)
             }
@@ -149,7 +148,8 @@ private fun AgendaBody(items: List<AgendaItem>, lang: AppLanguage, style: Widget
             Spacer(GlanceModifier.width(6.dp))
             Text(
                 if (lang == AppLanguage.EN) "Notes & Events" else "កំណត់ត្រា និងព្រឹត្តិការណ៍",
-                style = TextStyle(color = cp(GOLD), fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                style = TextStyle(color = cp(style.accent), fontSize = 12.sp, fontWeight = FontWeight.Bold),
+                maxLines = 1
             )
         }
         Spacer(GlanceModifier.height(8.dp))
@@ -179,7 +179,8 @@ private fun AgendaRow(item: AgendaItem, lang: AppLanguage, style: WidgetStyle) {
         }
     }
     Row(
-        modifier = GlanceModifier.fillMaxWidth().padding(vertical = 5.dp),
+        modifier = GlanceModifier.fillMaxWidth().padding(vertical = 5.dp)
+            .clickable(openAppAction(LocalContext.current)),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Text(if (item.isEvent) "⏰" else "📝", style = TextStyle(fontSize = 14.sp))
@@ -190,7 +191,7 @@ private fun AgendaRow(item: AgendaItem, lang: AppLanguage, style: WidgetStyle) {
                 style = TextStyle(color = cp(style.text), fontSize = 12.sp, fontWeight = FontWeight.Medium),
                 maxLines = 2
             )
-            Text(dateLabel, style = TextStyle(color = cp(if (item.isEvent) GOLD else style.sub), fontSize = 9.sp), maxLines = 1)
+            Text(dateLabel, style = TextStyle(color = cp(if (item.isEvent) style.accent else style.sub), fontSize = 9.sp), maxLines = 1)
         }
     }
 }

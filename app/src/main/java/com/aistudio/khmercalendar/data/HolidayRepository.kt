@@ -128,6 +128,15 @@ object HolidayRepository {
         }
     }
 
+    /**
+     * The holidays already on this phone for [year], without touching the
+     * network — for the home-screen widgets: the list last fetched from the
+     * calendar API (what the app shows), or the built-in list if none has been
+     * fetched for that year.
+     */
+    fun storedHolidays(context: Context, year: Int): List<Holiday> =
+        loadFromPersistentCache(context, year).ifEmpty { builtInHolidays(year) }
+
     @Synchronized
     private fun getMemoryCache(key: String, nowMs: Long): List<Holiday>? {
         val entry = cache[key] ?: return null

@@ -7,23 +7,26 @@ import android.content.BroadcastReceiver
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import androidx.annotation.VisibleForTesting
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.glance.appwidget.GlanceAppWidget
 import androidx.glance.appwidget.GlanceAppWidgetManager
+import androidx.glance.appwidget.state.getAppWidgetState
 import androidx.glance.appwidget.state.updateAppWidgetState
+import androidx.glance.GlanceId
 import androidx.glance.currentState
+import androidx.glance.state.PreferencesGlanceStateDefinition
 import com.aistudio.khmercalendar.core.AppLanguage
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.util.Calendar
 
@@ -47,7 +50,7 @@ object WidgetPrefs {
      * Bumped in each widget's Glance state by [refresh]. Glance keeps a widget's
      * session alive for about 45 seconds and an update() during that time only
      * recomposes it — provideGlance does not run again — so the widgets read
-     * this value to know they must reload their data (see [rememberRefreshing]).
+     * this value to know they must reload their data (see [RefreshingData]).
      */
     val REFRESH_KEY = longPreferencesKey("widget_refresh_nonce")
 
@@ -113,19 +116,52 @@ object WidgetPrefs {
 }
 
 /**
- * The widget's data, reloaded whenever [WidgetPrefs.refresh] runs. [initial] is
- * what provideGlance loaded when the session started; later refreshes load
- * again off the main thread (Glance composes widgets on the main thread).
+ * A widget's data for one Glance session, reloaded whenever [WidgetPrefs.refresh]
+ * runs. Glance draws a widget once per size (five times for the calendar
+ * widget), so the reload is shared: one load per refresh, not one per size.
  */
-@Composable
-internal fun <T> rememberRefreshing(initial: T, load: () -> T): T {
-    val nonce = currentState<Preferences>()[WidgetPrefs.REFRESH_KEY]
-    val nonceAtStart = remember { nonce }
-    var value by remember { mutableStateOf(initial) }
-    LaunchedEffect(nonce) {
-        if (nonce != nonceAtStart) value = withContext(Dispatchers.Default) { load() }
+internal class RefreshingData<T> @VisibleForTesting internal constructor(
+    initial: T,
+    private var loadedFor: Long?,
+    private val load: () -> T
+) {
+    private val state = mutableStateOf(initial)
+    private val mutex = Mutex()
+
+    @VisibleForTesting
+    internal val value: T get() = state.value
+
+    @Composable
+    fun current(): T {
+        val nonce = currentState<Preferences>()[WidgetPrefs.REFRESH_KEY]
+        LaunchedEffect(nonce) { reloadFor(nonce) }
+        return state.value
     }
-    return value
+
+    @VisibleForTesting
+    internal suspend fun reloadFor(nonce: Long?) = mutex.withLock {
+        if (nonce == loadedFor) return@withLock
+        // If loading fails, keep showing what the widget had rather than an error.
+        runCatching { withContext(Dispatchers.Default) { load() } }
+            .onSuccess { state.value = it; loadedFor = nonce }
+    }
+
+    companion object {
+        /** Loads the data for a widget session that is starting. */
+        suspend fun <T> start(context: Context, id: GlanceId, load: () -> T): RefreshingData<T> {
+            // Read the refresh marker before loading: a refresh that lands while
+            // this load runs then carries a newer marker and loads again.
+            val nonce = try {
+                getAppWidgetState(context, PreferencesGlanceStateDefinition, id)[WidgetPrefs.REFRESH_KEY]
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                null
+            }
+            val initial = withContext(Dispatchers.Default) { load() }
+            return RefreshingData(initial, nonce, load)
+        }
+    }
 }
 
 /**

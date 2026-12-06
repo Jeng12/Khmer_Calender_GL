@@ -68,6 +68,44 @@ class WidgetScreenshotTest {
         AppStore.addNote(context, y, m, (d % 28) + 1, "Pay electricity bill")
         val inTwoHours = System.currentTimeMillis() + 2 * 3_600_000L
         scheduleReminder(context, 100_001, inTwoHours, "Dentist", "")
+        // An official holiday as last fetched from the calendar API (not in the
+        // built-in list), and one of the user's own, both later this month.
+        val lastDay = today.getActualMaximum(Calendar.DAY_OF_MONTH)
+        val official = java.time.LocalDate.of(y, m, lastDay - 1)
+        AppStore.saveCachedHolidays(
+            context, y,
+            """[{"nameKh":"ទិវាសន្តិភាព","nameEn":"Peace Day","date":"$official","type":"public_national","isFixed":true}]"""
+        )
+        AppStore.addCustomHoliday(context, m, lastDay, "ខួបកំណើត", "Birthday")
+    }
+
+    /** Every text shown by the widget, read from the inflated views. */
+    private fun texts(widget: GlanceAppWidget, size: DpSize): List<String> {
+        val remoteViews = runBlocking { withTimeout(60_000) { widget.compose(context, size = size) } }
+        val root = remoteViews.apply(context, AppWidgetHostView(context))
+        val w = android.view.View.MeasureSpec.makeMeasureSpec(900, android.view.View.MeasureSpec.EXACTLY)
+        val h = android.view.View.MeasureSpec.makeMeasureSpec(1300, android.view.View.MeasureSpec.EXACTLY)
+        root.measure(w, h); root.layout(0, 0, 900, 1300)
+        val out = ArrayList<String>()
+        fun walk(v: android.view.View) {
+            if (v is android.widget.TextView) out += v.text.toString()
+            if (v is android.widget.AdapterView<*>) {
+                // A scrolling list only creates its visible rows; read them all.
+                val adapter = v.adapter ?: return
+                for (i in 0 until adapter.count) walk(adapter.getView(i, null, v))
+                return
+            }
+            if (v is android.view.ViewGroup) for (i in 0 until v.childCount) walk(v.getChildAt(i))
+        }
+        walk(root)
+        return out
+    }
+
+    @Test
+    fun calendarWidget_listsTheAppsHolidays_officialAndOwn() {
+        val shown = texts(KhmerCalendarWidget(), DpSize(300.dp, 440.dp))
+        org.junit.Assert.assertTrue(shown.toString(), shown.any { it.contains("Peace Day") })
+        org.junit.Assert.assertTrue(shown.toString(), shown.any { it.contains("Birthday") })
     }
 
     private fun render(widget: GlanceAppWidget, size: DpSize, name: String) {
@@ -103,6 +141,22 @@ class WidgetScreenshotTest {
     @Test fun calendar_medium_km() { useKhmer(); render(KhmerCalendarWidget(), DpSize(300.dp, 120.dp), "calendar_medium_km") }
     @Test fun calendar_square_km() { useKhmer(); render(KhmerCalendarWidget(), DpSize(170.dp, 170.dp), "calendar_square_km") }
     @Test fun calendar_mini_km() { useKhmer(); render(KhmerCalendarWidget(), DpSize(170.dp, 110.dp), "calendar_mini_km") }
+
+    private fun useLight() {
+        context.getSharedPreferences("khmer_calendar_prefs", Context.MODE_PRIVATE).edit()
+            .putBoolean("dark_mode", false).commit()
+    }
+
+    // The smallest sizes the widget info XML lets a launcher resize each widget to.
+    @Test fun calendar_min() = render(KhmerCalendarWidget(), DpSize(140.dp, 90.dp), "calendar_min")
+    @Test fun calendar_min_km() { useKhmer(); render(KhmerCalendarWidget(), DpSize(140.dp, 90.dp), "calendar_min_km") }
+    @Test fun agenda_min() = render(KhmerAgendaWidget(), DpSize(140.dp, 90.dp), "agenda_min")
+    @Test fun timer_min() = render(KhmerTimerWidget(), DpSize(110.dp, 110.dp), "timer_min")
+
+    @Test fun calendar_square_light() { useLight(); render(KhmerCalendarWidget(), DpSize(170.dp, 170.dp), "calendar_square_light") }
+    @Test fun calendar_large_light() { useLight(); render(KhmerCalendarWidget(), DpSize(300.dp, 440.dp), "calendar_large_light") }
+    @Test fun agenda_light() { useLight(); render(KhmerAgendaWidget(), DpSize(300.dp, 200.dp), "agenda_light") }
+    @Test fun timer_idle_light() { useLight(); render(KhmerTimerWidget(), DpSize(170.dp, 170.dp), "timer_idle_light") }
 
     @Test
     fun timer_running() {

@@ -39,6 +39,7 @@ import com.aistudio.khmercalendar.R
 import com.aistudio.khmercalendar.calendar.KhmerCalendarHelper
 import com.aistudio.khmercalendar.calendar.KhmerDate
 import com.aistudio.khmercalendar.data.AppStore
+import com.aistudio.khmercalendar.data.HolidayRepository
 import com.aistudio.khmercalendar.data.WorkCycleEngine
 import com.aistudio.khmercalendar.core.AppLanguage
 import com.aistudio.khmercalendar.core.gregMonth
@@ -49,11 +50,9 @@ import com.aistudio.khmercalendar.core.num
 import com.aistudio.khmercalendar.core.numStr
 import com.aistudio.khmercalendar.core.weekdayLabels
 import com.aistudio.khmercalendar.core.zodiac
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
 import java.util.Calendar
 
-// Shared glass palette + WidgetStyle live in WidgetTheme.kt (GOLD, RED, cp(), …).
+// Shared glass palette + WidgetStyle live in WidgetTheme.kt (accent colours, cp(), …).
 
 // Responsive breakpoints — one widget, five layouts. Glance picks the largest
 // size that fits the slot the user dropped/resized the widget into, and the
@@ -67,8 +66,12 @@ private val SIZE_LARGE_LIST = DpSize(300.dp, 440.dp)  // 4×5+ (month grid + age
 /** How many upcoming notes/events the widget lists. */
 private const val MAX_AGENDA_LINES = 20
 
-/** A single upcoming public holiday (day-of-month, month, name). */
-private data class UpHoliday(val day: Int, val month: Int, val name: String)
+/** A holiday this month: an official one or the user's own. */
+private data class UpHoliday(val day: Int, val month: Int, val nameKm: String, val nameEn: String)
+
+private fun holidayLabel(lang: AppLanguage, h: UpHoliday): String =
+    if (lang == AppLanguage.EN) h.nameEn.ifBlank { holidayName(lang, h.nameKm) }
+    else h.nameKm.ifBlank { h.nameEn }
 
 /** A worked shift for the widget's work-schedule section (raw, language-neutral). */
 private data class WorkShift(
@@ -93,6 +96,8 @@ private data class WidgetData(
     val monthDays: List<KhmerDate>,
     val currentWeek: List<Int?>,
     val upcoming: List<UpHoliday>,
+    /** Days of this month that are holidays (official or the user's own). */
+    val holidayDays: Set<Int>,
     val notes: List<AgendaItem>,
     val events: List<AgendaItem>,
     val todayShift: WorkShift?,
@@ -176,12 +181,12 @@ class KhmerCalendarWidget : GlanceAppWidget() {
     )
 
     override suspend fun provideGlance(context: Context, id: GlanceId) {
-        // Calendar math + SharedPreferences I/O run off the main thread.
-        val initial = withContext(Dispatchers.Default) { loadUi(context) }
+        // Calendar math + SharedPreferences I/O run off the main thread, and are
+        // reloaded on every WidgetPrefs.refresh(): data read only once, here,
+        // would stay stale while Glance keeps the session open.
+        val data = RefreshingData.start(context, id) { loadUi(context) }
         provideContent {
-            // Reloaded on every WidgetPrefs.refresh(): data read only here, before
-            // the composition, would stay stale while Glance keeps the session open.
-            val ui = rememberRefreshing(initial) { loadUi(context) }
+            val ui = data.current()
             GlassRoot(LocalContext.current, ui.style.bgRes) {
                 when (LocalSize.current) {
                     SIZE_LARGE_LIST -> LargeLayout(ui, withAgenda = true)
@@ -222,10 +227,19 @@ class KhmerCalendarWidget : GlanceAppWidget() {
         // Notes and events from today on (also next month's, near the month end).
         val agenda = AgendaRepository.load(context).take(MAX_AGENDA_LINES)
 
-        // This month's holidays from today on
-        val holidays = monthDays.mapIndexedNotNull { index, kd ->
-            if (index + 1 < d) null else kd.holiday?.let { UpHoliday(index + 1, m, it) }
-        }
+        // This month's holidays: the same list the app shows (last fetched from
+        // the calendar API, else the built-in one) plus the user's own. The
+        // widget used to read only the built-in list, so it missed holidays the
+        // app showed (e.g. 29 December).
+        val monthHolidays = buildList {
+            HolidayRepository.storedHolidays(context, y)
+                .filter { it.date.monthValue == m }
+                .forEach { add(UpHoliday(it.date.dayOfMonth, m, it.nameKh, it.nameEn)) }
+            AppStore.customHolidaysForMonth(context, m)
+                .filter { it.day in 1..daysInMonth }
+                .forEach { add(UpHoliday(it.day, m, it.nameKm, it.nameEn)) }
+        }.distinctBy { "${it.day}|${it.nameKm}|${it.nameEn}" }.sortedBy { it.day }
+        val holidays = monthHolidays.filter { it.day >= d }
 
         // Work schedule — today's shift plus the next few upcoming shifts, limited
         // to the current cycle (never projected into a future 26th→25th cycle).
@@ -267,6 +281,7 @@ class KhmerCalendarWidget : GlanceAppWidget() {
             monthDays = monthDays,
             currentWeek = currentWeek,
             upcoming = holidays,
+            holidayDays = monthHolidays.mapTo(HashSet()) { it.day },
             notes = agenda.filter { !it.isEvent },
             events = agenda.filter { it.isEvent },
             todayShift = todayShift,
@@ -281,28 +296,32 @@ private fun MiniLayout(ui: WidgetUi) {
     val t = ui.data.today
     val lang = ui.lang
     val s = ui.style
+    // Must also fit the smallest size launchers may shrink it to (140×90 dp):
+    // three stacked lines did not, and cut off the month.
     Row(
-        modifier = GlanceModifier.fillMaxSize().padding(horizontal = 14.dp, vertical = 10.dp),
+        modifier = GlanceModifier.fillMaxSize().padding(horizontal = 12.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Column(modifier = GlanceModifier.defaultWeight()) {
-            Text(dowText(lang, t), style = TextStyle(color = cp(GOLD), fontSize = 12.sp), maxLines = 1)
-            Text(
-                num(lang, t.day),
-                style = TextStyle(color = cp(s.text), fontSize = 36.sp, fontWeight = FontWeight.Bold),
-                maxLines = 1
-            )
-            Text(
-                "${gregMonth(lang, t.month - 1)} ${num(lang, t.year)}",
-                style = TextStyle(color = cp(s.sub), fontSize = 12.sp),
-                maxLines = 1
-            )
+            Text(dowText(lang, t), style = TextStyle(color = cp(s.accent), fontSize = 12.sp), maxLines = 1)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    num(lang, t.day),
+                    style = TextStyle(color = cp(s.text), fontSize = 30.sp, fontWeight = FontWeight.Bold),
+                    maxLines = 1
+                )
+                Spacer(GlanceModifier.width(5.dp))
+                Column {
+                    Text(gregMonth(lang, t.month - 1), style = TextStyle(color = cp(s.sub), fontSize = 11.sp), maxLines = 1)
+                    Text(num(lang, t.year), style = TextStyle(color = cp(s.dim), fontSize = 10.sp), maxLines = 1)
+                }
+            }
         }
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            Text(t.moonEmoji, style = TextStyle(fontSize = 30.sp))
-            Text(lunarDayText(lang, t), style = TextStyle(color = cp(GOLD), fontSize = 11.sp), maxLines = 1)
-            if (t.holiday != null) {
-                Spacer(GlanceModifier.height(3.dp))
+            Text(t.moonEmoji, style = TextStyle(fontSize = 26.sp))
+            Text(lunarDayText(lang, t), style = TextStyle(color = cp(s.accent), fontSize = 10.sp), maxLines = 1)
+            if (t.day in ui.data.holidayDays) {
+                Spacer(GlanceModifier.height(2.dp))
                 Box(GlanceModifier.size(5.dp).background(ImageProvider(R.drawable.widget_holiday_dot))) {}
             }
         }
@@ -317,7 +336,7 @@ private fun SquareLayout(ui: WidgetUi) {
     val s = ui.style
     Column(modifier = GlanceModifier.fillMaxSize().padding(horizontal = 14.dp, vertical = 12.dp)) {
         Row(modifier = GlanceModifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Text(dowText(lang, t), style = TextStyle(color = cp(GOLD), fontSize = 12.sp),
+            Text(dowText(lang, t), style = TextStyle(color = cp(s.accent), fontSize = 12.sp),
                 maxLines = 1, modifier = GlanceModifier.defaultWeight())
             Text(t.moonEmoji, style = TextStyle(fontSize = 22.sp))
         }
@@ -334,7 +353,7 @@ private fun SquareLayout(ui: WidgetUi) {
         // The lunar date is what this widget is for: it must never be pushed out.
         Text(
             lunarDateText(lang, t),
-            style = TextStyle(color = cp(GOLD), fontSize = 11.sp),
+            style = TextStyle(color = cp(s.accent), fontSize = 11.sp),
             maxLines = 1,
             modifier = GlanceModifier.fillMaxWidth()
         )
@@ -351,7 +370,7 @@ private fun MediumLayout(ui: WidgetUi) {
         // Left: date block, sized to fit the 4×2 height (it used to overflow and
         // cut off the month and the lunar date).
         Column(modifier = GlanceModifier.width(118.dp).fillMaxHeight()) {
-            Text(dowText(lang, t), style = TextStyle(color = cp(GOLD), fontSize = 12.sp), maxLines = 1)
+            Text(dowText(lang, t), style = TextStyle(color = cp(s.accent), fontSize = 12.sp), maxLines = 1)
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
                     num(lang, t.day),
@@ -365,7 +384,7 @@ private fun MediumLayout(ui: WidgetUi) {
                 }
             }
             Spacer(GlanceModifier.defaultWeight())
-            Text(lunarDateText(lang, t), style = TextStyle(color = cp(GOLD), fontSize = 11.sp), maxLines = 2)
+            Text(lunarDateText(lang, t), style = TextStyle(color = cp(s.accent), fontSize = 11.sp), maxLines = 2)
         }
 
         Spacer(GlanceModifier.width(10.dp))
@@ -399,41 +418,46 @@ private fun AgendaList(ui: WidgetUi, modifier: GlanceModifier) {
     }
     LazyColumn(modifier = modifier) {
         if (d.todayShift != null || d.upcomingShifts.isNotEmpty()) {
-            item { SectionHeader(workHeader(lang)) }
+            item { SectionHeader(workHeader(lang), s) }
             d.todayShift?.let { ts -> item { IconLine(WORK_ICON, workTodayLabel(lang, ts), s) } }
             items(d.upcomingShifts) { ws -> IconLine(WORK_ICON, workUpcomingLabel(lang, ws), s) }
         }
         if (d.events.isNotEmpty()) {
-            item { SectionHeader(eventHeader(lang)) }
+            item { SectionHeader(eventHeader(lang), s) }
             items(d.events) { e -> IconLine("⏰", agendaLineLabel(lang, e), s) }
         }
         if (d.notes.isNotEmpty()) {
-            item { SectionHeader(noteHeader(lang)) }
+            item { SectionHeader(noteHeader(lang), s) }
             items(d.notes) { n -> IconLine("📝", agendaLineLabel(lang, n), s) }
         }
         if (d.upcoming.isNotEmpty()) {
-            item { SectionHeader(upcomingHeader(lang)) }
+            item { SectionHeader(upcomingHeader(lang), s) }
             items(d.upcoming) { h ->
-                IconLine("⛱️", "${num(lang, h.day)} ${shortMonth(lang, h.month)} · ${holidayName(lang, h.name)}", s)
+                IconLine("⛱️", "${num(lang, h.day)} ${shortMonth(lang, h.month)} · ${holidayLabel(lang, h)}", s)
             }
         }
     }
 }
 
 @androidx.compose.runtime.Composable
-private fun SectionHeader(text: String) {
+private fun SectionHeader(text: String, s: WidgetStyle) {
     Text(
         text,
-        style = TextStyle(color = cp(GOLD), fontSize = 11.sp, fontWeight = FontWeight.Bold),
+        style = TextStyle(color = cp(s.accent), fontSize = 11.sp, fontWeight = FontWeight.Bold),
         maxLines = 1,
-        modifier = GlanceModifier.padding(top = 3.dp)
+        modifier = GlanceModifier.fillMaxWidth().padding(top = 3.dp)
+            .clickable(openAppAction(LocalContext.current))
     )
 }
 
 /** A compact one-line entry with a leading category icon (Holiday / Note / Event). */
 @androidx.compose.runtime.Composable
 private fun IconLine(icon: String, label: String, s: WidgetStyle) {
-    Row(verticalAlignment = Alignment.CenterVertically, modifier = GlanceModifier.padding(top = 1.dp)) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = GlanceModifier.fillMaxWidth().padding(top = 1.dp)
+            .clickable(openAppAction(LocalContext.current))
+    ) {
         Text(icon, style = TextStyle(fontSize = 10.sp))
         Spacer(GlanceModifier.width(4.dp))
         Text(label, style = TextStyle(color = cp(s.sub), fontSize = 11.sp), maxLines = 1)
@@ -492,7 +516,7 @@ private fun LargeLayout(ui: WidgetUi, withAgenda: Boolean) {
                 )
                 Text(
                     "${lunarDateText(lang, t)} · ${zodiac(lang, t.zodiac)}",
-                    style = TextStyle(color = cp(GOLD), fontSize = 11.sp),
+                    style = TextStyle(color = cp(s.accent), fontSize = 11.sp),
                     maxLines = 1
                 )
             }
@@ -505,8 +529,8 @@ private fun LargeLayout(ui: WidgetUi, withAgenda: Boolean) {
             weekdayLabels(lang).forEachIndexed { i, h ->
                 Box(modifier = GlanceModifier.defaultWeight(), contentAlignment = Alignment.Center) {
                     val color = when (i) {
-                        0 -> RED
-                        6 -> SAT_BLUE
+                        0 -> s.sunday
+                        6 -> s.saturday
                         else -> s.dim
                     }
                     Text(h, style = TextStyle(color = cp(color), fontSize = 11.sp, fontWeight = FontWeight.Bold), maxLines = 1)
@@ -555,10 +579,10 @@ private fun androidx.glance.layout.RowScope.GridCell(ui: WidgetUi, day: Int?, co
     val kd = ui.data.monthDays.getOrNull(day - 1)
     val isToday = day == ui.data.today.day
     val dayColor = when {
-        isToday -> GOLD
-        kd?.holiday != null -> RED
-        col == 0 -> RED
-        col == 6 -> SAT_BLUE
+        isToday -> s.accent
+        day in ui.data.holidayDays -> s.sunday
+        col == 0 -> s.sunday
+        col == 6 -> s.saturday
         else -> s.text
     }
     var cellMod = GlanceModifier.defaultWeight().fillMaxHeight().padding(1.dp)
@@ -581,7 +605,7 @@ private fun androidx.glance.layout.RowScope.GridCell(ui: WidgetUi, day: Int?, co
                 val lunarHighlight = kd.lunarDayVal == 1 || kd.lunarDayVal == 15 || kd.lunarDayVal == 8
                 Text(
                     num(ui.lang, kd.lunarDayVal),
-                    style = TextStyle(color = cp(if (lunarHighlight) GOLD else s.dim), fontSize = 9.sp),
+                    style = TextStyle(color = cp(if (lunarHighlight) s.accent else s.dim), fontSize = 9.sp),
                     maxLines = 1
                 )
             }
