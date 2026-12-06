@@ -2,6 +2,8 @@ package com.aistudio.khmercalendar.data
 
 import kotlinx.coroutines.sync.withLock
 import android.content.Context
+import com.aistudio.khmercalendar.alarm.deleteSyncedEvent
+import com.aistudio.khmercalendar.alarm.syncEventAlarm
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.IOException
@@ -194,25 +196,42 @@ object SyncRepository {
         cycle: AppStore.ShiftCycle,
         schedules: Map<String, List<String?>>
     ) {
-        enqueue(
-            context,
-            PendingOp(
-                id = newId(),
-                key = "$TYPE_SCHEDULE:$ACTION_SETTINGS",
-                type = TYPE_SCHEDULE,
-                action = ACTION_SETTINGS,
-                localId = null,
-                remoteId = null,
-                date = null,
-                payload = JSONObject().put("cycle", cycleJson(cycle)),
-                createdAt = System.currentTimeMillis()
+        // Only send what changed since the last successful sync. Every save used
+        // to re-send the settings and every month ever scheduled; each cycle is a
+        // slow request, so one save could hold the sync queue for minutes and
+        // keep notes and reminders from syncing behind it.
+        val p = prefs(context)
+        val settingsJson = settingsFingerprint(cycle)
+        if (p.getString(SYNCED_SETTINGS_KEY, null) != settingsJson) {
+            enqueue(
+                context,
+                PendingOp(
+                    id = newId(),
+                    key = "$TYPE_SCHEDULE:$ACTION_SETTINGS",
+                    type = TYPE_SCHEDULE,
+                    action = ACTION_SETTINGS,
+                    localId = null,
+                    remoteId = null,
+                    date = null,
+                    payload = JSONObject().put("cycle", cycleJson(cycle)),
+                    createdAt = System.currentTimeMillis()
+                )
             )
-        )
+        }
         schedules.forEach { (key, assignments) ->
             val cycleStart = cycleStartDateFromKey(key) ?: return@forEach
+            val fingerprint = assignmentsJson(assignments).toString()
+            if (p.getString(syncedCycleKey(cycleStart), null) == fingerprint) return@forEach
             enqueueScheduleCycle(context, cycleStart, assignments)
         }
     }
+
+    private const val SYNCED_SETTINGS_KEY = "synced_schedule_settings"
+    private fun syncedCycleKey(cycleStart: LocalDate) = "synced_schedule_cycle_$cycleStart"
+
+    /** The part of the cycle that the settings request sends (not the day assignments). */
+    private fun settingsFingerprint(cycle: AppStore.ShiftCycle): String =
+        cycleJson(cycle.copy(dayAssignments = emptyList())).toString()
 
     fun enqueueClearWorkSchedules(context: Context, keysToClear: Set<String>) {
         keysToClear.forEach { key ->
@@ -313,12 +332,17 @@ object SyncRepository {
 
     private suspend fun syncPendingLocked(context: Context): Result<Int> {
         if (!AppStore.isCloudSyncEnabled(context)) return Result.success(0)
+        syncedSchedulePrefs = prefs(context)
         return kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
             ensureInitialLocalSyncQueued(context)
-            val ops = readOps(context).sortedBy { it.createdAt }
+            // Quick items (notes, reminders, holidays) go first; schedule cycles
+            // are slow requests and must not hold everything else up.
+            val ops = readOps(context).sortedWith(
+                compareBy<PendingOp>({ it.type == TYPE_SCHEDULE }, { it.createdAt })
+            )
             if (ops.isEmpty()) return@withContext Result.success(0)
 
-            val remaining = mutableListOf<PendingOp>()
+            val doneIds = HashSet<String>()
             var synced = 0
             var firstFailure: Throwable? = null
 
@@ -326,13 +350,16 @@ object SyncRepository {
                 val result = processOp(context, op)
                 if (result.isSuccess) {
                     synced++
+                    doneIds += op.id
                 } else {
-                    remaining += op
                     if (firstFailure == null) firstFailure = result.exceptionOrNull()
                 }
             }
 
-            saveOps(context, remaining)
+            // Drop only what was sent. A run can take a long time, and anything
+            // the user saved meanwhile is in the queue now and must stay there
+            // (writing back the list read at the start would lose it).
+            saveOps(context, readOps(context).filterNot { it.id in doneIds })
             if (firstFailure == null) {
                 prefs(context).edit().putLong(LAST_SUCCESS_MS_KEY, System.currentTimeMillis()).apply()
                 Result.success(synced)
@@ -360,13 +387,7 @@ object SyncRepository {
         overlays.events.forEach { event ->
             if (event.id in pending.reminderDeletes || event.id in pending.reminderUpserts) return@forEach
             val triggerMs = parseEventMillis(event.startsAt) ?: return@forEach
-            AppStore.upsertSyncedReminder(
-                context,
-                remoteEventId = event.id,
-                triggerMs = triggerMs,
-                title = event.title,
-                message = event.description.orEmpty()
-            )
+            saveSyncedEvent(context, event, triggerMs)
         }
 
         overlays.holidayEvents.forEach { holiday ->
@@ -506,7 +527,7 @@ object SyncRepository {
         return result.fold(
             onSuccess = { event ->
                 op.localId?.toIntOrNull()?.let { AppStore.setReminderRemoteEventId(context, it, event.id) }
-                AppStore.upsertSyncedReminder(context, event.id, triggerMs, event.title, event.description.orEmpty())
+                saveSyncedEvent(context, event, triggerMs)
                 Result.success(Unit)
             },
             onFailure = { Result.failure(it) }
@@ -517,11 +538,31 @@ object SyncRepository {
         val remoteId = op.remoteId ?: return Result.success(Unit)
         val result = CalendarApiRepository.deleteEvent(remoteId, op.date)
         return if (result.isSuccess || result.exceptionOrNull()?.isNotFound() == true) {
-            AppStore.deleteReminderByRemoteEventId(context, remoteId)
+            deleteSyncedEvent(context, remoteId)
             Result.success(Unit)
         } else {
             Result.failure(result.exceptionOrNull() ?: IOException("Reminder delete failed"))
         }
+    }
+
+    /**
+     * Save an event from the server and keep its alarm in step, so events made
+     * on another device or the web ring here too (they used to be saved
+     * without an alarm). A timed event rings at its start, or as many minutes
+     * before as it asks; an all-day event has no time to ring at, and 00:00
+     * would wake people, so it stays silent.
+     */
+    private fun saveSyncedEvent(context: Context, event: CalendarApiEvent, triggerMs: Long) {
+        val change = AppStore.applySyncedReminder(
+            context,
+            remoteEventId = event.id,
+            triggerMs = triggerMs,
+            title = event.title,
+            message = event.description.orEmpty(),
+            leadMinutes = if (event.allDay) 0 else (event.reminderMinutesBefore ?: 0),
+            silent = event.allDay
+        ) ?: return
+        syncEventAlarm(context, change)
     }
 
     private suspend fun syncHolidayUpsert(context: Context, op: PendingOp): Result<Unit> {
@@ -570,13 +611,22 @@ object SyncRepository {
         val cycle = op.payload.optJSONObject("cycle")?.let(::parseCycle)
             ?: return Result.success(Unit)
         return CalendarApiRepository.updateWorkScheduleSettings(cycle)
+            .onSuccess { syncedSchedulePrefs?.edit()?.putString(SYNCED_SETTINGS_KEY, settingsFingerprint(cycle))?.apply() }
     }
 
     private suspend fun syncScheduleCycle(op: PendingOp): Result<Unit> {
         val date = op.date ?: return Result.success(Unit)
         val assignments = parseAssignments(op.payload.optJSONArray("assignments"))
         return CalendarApiRepository.updateWorkScheduleCycle(date, assignments)
+            .onSuccess {
+                syncedSchedulePrefs?.edit()
+                    ?.putString(syncedCycleKey(date), assignmentsJson(assignments).toString())?.apply()
+            }
     }
+
+    // Set for the duration of a sync run so the schedule ops can record what they sent.
+    @Volatile
+    private var syncedSchedulePrefs: android.content.SharedPreferences? = null
 
     private fun ensureInitialLocalSyncQueued(context: Context) {
         val p = prefs(context)

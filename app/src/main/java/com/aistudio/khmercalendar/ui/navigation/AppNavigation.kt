@@ -55,6 +55,7 @@ import com.aistudio.khmercalendar.ui.theme.MyApplicationTheme
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.ui.input.pointer.pointerInput
 import com.aistudio.khmercalendar.calendar.*
@@ -163,6 +164,9 @@ fun KhmerCalendarApp() {
         com.aistudio.khmercalendar.data.AppStore.migrateLegacyTemplate(context)
         com.aistudio.khmercalendar.alarm.WorkScheduleScheduler.sync(context)
         com.aistudio.khmercalendar.alarm.SilaNotifier.sync(context)
+        // Re-arm reminders still to come: a force-stop cancels every alarm, and
+        // events synced before this version were saved without one.
+        withContext(Dispatchers.Default) { com.aistudio.khmercalendar.alarm.rearmReminders(context) }
     }
 
     LaunchedEffect(screenState, authSession) {
@@ -174,6 +178,8 @@ fun KhmerCalendarApp() {
             // from the DB so the ScheduleTab always shows up-to-date data.
             SyncRepository.syncPending(context)
             SyncRepository.pullWorkScheduleFromRemote(context)
+            // Shifts pulled from the account must reach the widgets too.
+            com.aistudio.khmercalendar.widget.WidgetPrefs.refresh(context)
         }
     }
 
@@ -287,13 +293,20 @@ fun KhmerCalendarApp() {
                             CalendarApiRepository.setAuthSession(null)
                         },
                         isDarkMode = isDarkMode,
-                        onDarkModeToggle = { enabled -> isDarkMode = enabled; langPrefs.edit().putBoolean("dark_mode", enabled).apply() },
+                        onDarkModeToggle = { enabled ->
+                            isDarkMode = enabled
+                            langPrefs.edit().putBoolean("dark_mode", enabled).apply()
+                            // Widgets set to follow the app's theme switch with it.
+                            scope.launch { com.aistudio.khmercalendar.widget.WidgetPrefs.refresh(context) }
+                        },
                         appLanguage = appLanguage,
                         onLanguageChange = { lang ->
                             appLanguage = lang
                             langPrefs.edit()
                                 .putString("app_lang", if (lang == AppLanguage.EN) "en" else "km")
                                 .apply()
+                            // Widgets set to follow the app's language switch with it.
+                            scope.launch { com.aistudio.khmercalendar.widget.WidgetPrefs.refresh(context) }
                         }
                     )
                 }

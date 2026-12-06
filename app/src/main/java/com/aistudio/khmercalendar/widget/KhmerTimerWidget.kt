@@ -2,33 +2,32 @@ package com.aistudio.khmercalendar.widget
 
 import android.content.Context
 import android.os.SystemClock
+import android.util.TypedValue
 import android.widget.RemoteViews
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.datastore.preferences.core.Preferences
-import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.glance.GlanceId
 import androidx.glance.GlanceModifier
 import androidx.glance.ImageProvider
 import androidx.glance.LocalContext
+import androidx.glance.LocalSize
 import androidx.glance.action.ActionParameters
 import androidx.glance.action.actionParametersOf
 import androidx.glance.action.clickable
 import androidx.glance.appwidget.AndroidRemoteViews
 import androidx.glance.appwidget.GlanceAppWidget
-import androidx.glance.appwidget.GlanceAppWidgetManager
 import androidx.glance.appwidget.GlanceAppWidgetReceiver
 import androidx.glance.appwidget.SizeMode
-import androidx.glance.appwidget.state.updateAppWidgetState
 import androidx.glance.currentState
 import androidx.glance.appwidget.action.ActionCallback
 import androidx.glance.appwidget.action.actionRunCallback
 import androidx.glance.appwidget.lazy.LazyColumn
 import androidx.glance.appwidget.lazy.items
 import androidx.glance.appwidget.provideContent
-import androidx.glance.appwidget.updateAll
 import androidx.glance.background
 import androidx.glance.layout.Alignment
 import androidx.glance.layout.Box
@@ -90,21 +89,12 @@ object TimerWidgetState {
     /**
      * Glance keeps the widget composition alive in a session and only
      * recomposes when its own state changes — plain SharedPreferences reads
-     * are invisible to it, so update() alone re-sends the stale UI. Bumping a
-     * nonce through the widget state forces a real recomposition, which then
-     * re-reads the prefs above. Call after every state change.
+     * are invisible to it, so update() alone re-sends the stale UI. Refreshing
+     * bumps a nonce in the widget state ([WidgetPrefs.REFRESH_KEY]), which forces
+     * a real recomposition that re-reads the prefs above. Call after every
+     * state change.
      */
-    val NONCE_KEY = longPreferencesKey("timer_ui_nonce")
-
-    suspend fun refreshWidgets(ctx: Context) {
-        val widget = KhmerTimerWidget()
-        GlanceAppWidgetManager(ctx).getGlanceIds(KhmerTimerWidget::class.java).forEach { id ->
-            updateAppWidgetState(ctx, id) { prefs ->
-                prefs[NONCE_KEY] = System.nanoTime()
-            }
-        }
-        widget.updateAll(ctx)
-    }
+    suspend fun refreshWidgets(ctx: Context) = WidgetPrefs.refreshWidget(ctx, KhmerTimerWidget())
 }
 
 /** Wrap any value onto the 0..60 minute wheel (…59, 60, 0, 1…). */
@@ -173,7 +163,7 @@ class KhmerTimerWidget : GlanceAppWidget() {
             // Reading the nonce ties this composition to the widget state, so
             // refreshWidgets() forces a real recomposition (fresh prefs reads).
             @Suppress("UNUSED_VARIABLE")
-            val uiNonce = currentState<Preferences>()[TimerWidgetState.NONCE_KEY]
+            val uiNonce = currentState<Preferences>()[WidgetPrefs.REFRESH_KEY]
             val lang = WidgetPrefs.resolveLang(ctx)
             val style = styleFor(ctx)
             val endMs = TimerWidgetState.endMs(ctx)
@@ -187,6 +177,14 @@ class KhmerTimerWidget : GlanceAppWidget() {
 }
 
 /**
+ * Under about 150 dp a side the two-column faces do not fit (the minutes
+ * wrapped onto two lines and the play button covered them), so small timers
+ * get a stacked layout. SizeMode.Exact makes LocalSize the real widget size.
+ */
+@Composable
+private fun isCompact(): Boolean = LocalSize.current.let { it.width < 150.dp || it.height < 150.dp }
+
+/**
  * Idle face, vivo-timer style: a scrollable minute wheel on the left (native
  * ListView fling physics), and a fixed big selected value with a dot + red
  * pointer line at the center. Tapping a wheel value only SELECTS it — the
@@ -198,14 +196,35 @@ class KhmerTimerWidget : GlanceAppWidget() {
 @Composable
 private fun TimerPickerFace(context: Context, lang: AppLanguage, style: WidgetStyle) {
     val selected = TimerWidgetState.selectedMinutes(context)
+    val play = actionRunCallback<TimerStartAction>()
+
+    if (isCompact()) {
+        Row(
+            modifier = GlanceModifier.fillMaxSize().padding(horizontal = 10.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            MinuteWheel(lang, style, width = 36.dp)
+            Spacer(GlanceModifier.width(6.dp))
+            Column(
+                modifier = GlanceModifier.defaultWeight(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                Text(
+                    numStr(lang, selected.toString()),
+                    style = TextStyle(color = cp(style.text), fontSize = 26.sp, fontWeight = FontWeight.Bold),
+                    maxLines = 1
+                )
+                Spacer(GlanceModifier.height(6.dp))
+                RoundButton(style.playBgRes, "▶", style.onPlay, play, size = 38.dp)
+            }
+        }
+        return
+    }
 
     Box(modifier = GlanceModifier.fillMaxSize().padding(horizontal = 14.dp, vertical = 10.dp)) {
         Row(modifier = GlanceModifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
-            LazyColumn(modifier = GlanceModifier.width(52.dp).fillMaxHeight()) {
-                items((0..TimerWidgetState.MAX_MINUTES).toList()) { value ->
-                    WheelRow(lang, style, value)
-                }
-            }
+            MinuteWheel(lang, style, width = 52.dp)
             Spacer(GlanceModifier.width(10.dp))
             // Fixed selection readout: big value · dot · red pointer line.
             Row(
@@ -214,10 +233,11 @@ private fun TimerPickerFace(context: Context, lang: AppLanguage, style: WidgetSt
             ) {
                 Text(
                     numStr(lang, selected.toString()),
-                    style = TextStyle(color = cp(style.text), fontSize = 34.sp, fontWeight = FontWeight.Bold)
+                    style = TextStyle(color = cp(style.text), fontSize = 34.sp, fontWeight = FontWeight.Bold),
+                    maxLines = 1
                 )
                 Spacer(GlanceModifier.width(10.dp))
-                Spacer(GlanceModifier.size(7.dp).background(ImageProvider(R.drawable.widget_timer_dot)))
+                Spacer(GlanceModifier.size(7.dp).background(ImageProvider(style.timerDotRes)))
                 Spacer(GlanceModifier.width(6.dp))
                 Spacer(
                     GlanceModifier
@@ -227,13 +247,19 @@ private fun TimerPickerFace(context: Context, lang: AppLanguage, style: WidgetSt
                 )
             }
         }
-        // Play — bottom-right, translucent round button like the reference.
+        // Play — bottom-right round button (translucent on dark, gold on light).
         Box(modifier = GlanceModifier.fillMaxSize(), contentAlignment = Alignment.BottomEnd) {
-            RoundButton(
-                bgRes = R.drawable.widget_timer_button_bg,
-                label = "▶",
-                action = actionRunCallback<TimerStartAction>()
-            )
+            RoundButton(style.playBgRes, "▶", style.onPlay, play)
+        }
+    }
+}
+
+/** The scrollable 0…60 minute wheel. */
+@Composable
+private fun MinuteWheel(lang: AppLanguage, style: WidgetStyle, width: Dp) {
+    LazyColumn(modifier = GlanceModifier.width(width).fillMaxHeight()) {
+        items((0..TimerWidgetState.MAX_MINUTES).toList()) { value ->
+            WheelRow(lang, style, value)
         }
     }
 }
@@ -244,6 +270,7 @@ private fun WheelRow(lang: AppLanguage, style: WidgetStyle, value: Int) {
     Text(
         numStr(lang, value.toString()),
         style = TextStyle(color = cp(style.sub), fontSize = 16.sp, fontWeight = FontWeight.Medium),
+        maxLines = 1,
         modifier = GlanceModifier
             .fillMaxWidth()
             .padding(vertical = 4.dp)
@@ -259,6 +286,48 @@ private fun TimerRunningFace(context: Context, lang: AppLanguage, style: WidgetS
         lang,
         "%02d:%02d".format(endCal.get(Calendar.HOUR_OF_DAY), endCal.get(Calendar.MINUTE))
     )
+    val compact = isCompact()
+    val stop = actionRunCallback<TimerStopAction>()
+
+    // A real Chronometer ticks every second without waking the app.
+    val chronometer = RemoteViews(context.packageName, R.layout.widget_timer_chronometer).apply {
+        setChronometerCountDown(R.id.timer_widget_chronometer, true)
+        setChronometer(
+            R.id.timer_widget_chronometer,
+            SystemClock.elapsedRealtime() + (endMs - System.currentTimeMillis()),
+            null,
+            true
+        )
+        setTextColor(
+            R.id.timer_widget_chronometer,
+            android.graphics.Color.argb(
+                (style.text.alpha * 255).toInt(),
+                (style.text.red * 255).toInt(),
+                (style.text.green * 255).toInt(),
+                (style.text.blue * 255).toInt()
+            )
+        )
+        if (compact) setTextViewTextSize(R.id.timer_widget_chronometer, TypedValue.COMPLEX_UNIT_SP, 24f)
+    }
+
+    if (compact) {
+        // Stacked, with the stop button under the time instead of on top of it.
+        Column(
+            modifier = GlanceModifier.fillMaxSize().padding(horizontal = 8.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            AndroidRemoteViews(remoteViews = chronometer, modifier = GlanceModifier.fillMaxWidth().height(32.dp))
+            Text(
+                tr(lang, "បញ្ចប់ $endLabel", "Ends $endLabel"),
+                style = TextStyle(color = cp(style.sub), fontSize = 10.sp),
+                maxLines = 1
+            )
+            Spacer(GlanceModifier.height(4.dp))
+            RoundButton(R.drawable.widget_timer_stop_bg, "■", Color.White, stop, size = 34.dp)
+        }
+        return
+    }
 
     Box(modifier = GlanceModifier.fillMaxSize().padding(12.dp)) {
         Column(
@@ -268,57 +337,40 @@ private fun TimerRunningFace(context: Context, lang: AppLanguage, style: WidgetS
         ) {
             Text(
                 tr(lang, "កំពុងរាប់ថយក្រោយ", "COUNTING DOWN"),
-                style = TextStyle(color = cp(GOLD), fontSize = 9.sp, fontWeight = FontWeight.Bold)
+                style = TextStyle(color = cp(style.accent), fontSize = 9.sp, fontWeight = FontWeight.Bold),
+                maxLines = 1
             )
             Spacer(GlanceModifier.height(4.dp))
-            // A real Chronometer ticks every second without waking the app.
-            AndroidRemoteViews(
-                remoteViews = RemoteViews(context.packageName, R.layout.widget_timer_chronometer).apply {
-                    setChronometerCountDown(R.id.timer_widget_chronometer, true)
-                    setChronometer(
-                        R.id.timer_widget_chronometer,
-                        SystemClock.elapsedRealtime() + (endMs - System.currentTimeMillis()),
-                        null,
-                        true
-                    )
-                    setTextColor(
-                        R.id.timer_widget_chronometer,
-                        android.graphics.Color.argb(
-                            (style.text.alpha * 255).toInt(),
-                            (style.text.red * 255).toInt(),
-                            (style.text.green * 255).toInt(),
-                            (style.text.blue * 255).toInt()
-                        )
-                    )
-                },
-                modifier = GlanceModifier.fillMaxWidth().height(44.dp)
-            )
+            AndroidRemoteViews(remoteViews = chronometer, modifier = GlanceModifier.fillMaxWidth().height(44.dp))
             Spacer(GlanceModifier.height(2.dp))
             Text(
                 tr(lang, "បញ្ចប់នៅម៉ោង $endLabel", "Ends at $endLabel"),
-                style = TextStyle(color = cp(style.sub), fontSize = 10.sp)
+                style = TextStyle(color = cp(style.sub), fontSize = 10.sp),
+                maxLines = 1
             )
         }
         Box(modifier = GlanceModifier.fillMaxSize(), contentAlignment = Alignment.BottomEnd) {
-            RoundButton(
-                bgRes = R.drawable.widget_timer_stop_bg,
-                label = "■",
-                action = actionRunCallback<TimerStopAction>()
-            )
+            RoundButton(R.drawable.widget_timer_stop_bg, "■", Color.White, stop)
         }
     }
 }
 
 @Composable
-private fun RoundButton(bgRes: Int, label: String, action: androidx.glance.action.Action) {
+private fun RoundButton(
+    bgRes: Int,
+    label: String,
+    labelColor: Color,
+    action: androidx.glance.action.Action,
+    size: Dp = 46.dp
+) {
     Box(
         modifier = GlanceModifier
-            .size(46.dp)
+            .size(size)
             .background(ImageProvider(bgRes))
             .clickable(action),
         contentAlignment = Alignment.Center
     ) {
-        Text(label, style = TextStyle(color = cp(Color.White), fontSize = 17.sp, fontWeight = FontWeight.Bold))
+        Text(label, style = TextStyle(color = cp(labelColor), fontSize = 17.sp, fontWeight = FontWeight.Bold))
     }
 }
 

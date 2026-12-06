@@ -22,6 +22,9 @@ object AuthStore {
     private const val AUTH_BASE_URL = "https://api-calender-sigma.vercel.app/api/v1"
     private const val TIMEOUT_MS = 20_000
     private const val LOGOUT_TIMEOUT_MS = 8_000
+    // Sign-in and registration were measured at 3–8 s on the server; allow a
+    // slow answer rather than failing the login.
+    private const val READ_TIMEOUT_MS = 60_000
 
     data class Session(
         val userId: String,
@@ -260,11 +263,11 @@ object AuthStore {
         path: String,
         token: String? = null,
         payload: JSONObject? = null,
-        timeoutMs: Int = TIMEOUT_MS
+        timeoutMs: Int = READ_TIMEOUT_MS
     ): String {
         val conn = (URL(AUTH_BASE_URL + path).openConnection() as HttpURLConnection).apply {
             requestMethod = method
-            connectTimeout = timeoutMs
+            connectTimeout = minOf(TIMEOUT_MS, timeoutMs)
             readTimeout = timeoutMs
             setRequestProperty("Accept", "application/json")
             setRequestProperty("User-Agent", "KhmerCalendarAndroid/1.0")

@@ -19,3 +19,12 @@
 # If you keep the line number information, uncomment this to
 # hide the original source file name.
 #-renamesourcefileattribute SourceFile
+
+# Home-screen widgets: Glance creates the timer widget's button handlers
+# (actionRunCallback<TimerStartAction>() etc.) by reflection, through their
+# no-argument constructors. Glance's own rule keeps the classes but not the
+# constructors, and R8 removed them, so in the Play build the timer's play,
+# stop and minute buttons did nothing.
+-keep class * implements androidx.glance.appwidget.action.ActionCallback {
+    <init>();
+}

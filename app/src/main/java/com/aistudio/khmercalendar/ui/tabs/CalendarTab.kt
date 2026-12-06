@@ -368,7 +368,8 @@ fun CalendarTabContent(
 
         // 5. Reminders / events (keyed off trigger time)
         val c = Calendar.getInstance()
-        localReminders.forEach { r ->
+        // The home-screen countdown timer stores its alarm as a reminder; it is not an event.
+        localReminders.filter { it.kind != "timer" }.forEach { r ->
             c.timeInMillis = r.triggerMs
             if (c.get(Calendar.YEAR) == year && c.get(Calendar.MONTH) + 1 == month) {
                 val d = c.get(Calendar.DAY_OF_MONTH)
@@ -1290,6 +1291,7 @@ private fun DayDetailDialog(
     }
     val dayReminders = remember(localVersion) {
         AppStore.getReminders(context).filter {
+            if (it.kind == "timer") return@filter false
             val c = Calendar.getInstance().apply { timeInMillis = it.triggerMs }
             c.get(Calendar.YEAR) == date.year && c.get(Calendar.MONTH) + 1 == date.month && c.get(Calendar.DAY_OF_MONTH) == date.day
         }.sortedBy { it.triggerMs }

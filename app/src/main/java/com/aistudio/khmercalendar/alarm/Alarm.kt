@@ -93,13 +93,74 @@ fun scheduleReminder(
 
 /** Cancel a scheduled reminder and forget it. */
 fun cancelReminder(context: Context, requestCode: Int) {
+    disarmAlarm(context, requestCode)
+    AppStore.removeReminder(context, requestCode)
+}
+
+/** Cancel a reminder's pending alarm but keep the reminder itself. */
+fun disarmAlarm(context: Context, requestCode: Int) {
     val alarmMgr = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
     val pi = PendingIntent.getBroadcast(
         context, requestCode, Intent(context, AlarmReceiver::class.java),
         PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
     )
     alarmMgr.cancel(pi)
-    AppStore.removeReminder(context, requestCode)
+}
+
+/**
+ * Arm the alarm of a reminder that is already stored. Arming again replaces
+ * the earlier alarm (same request code), it never adds a second one.
+ */
+fun armStoredReminder(context: Context, r: AppStore.Reminder) {
+    armAlarm(
+        context, r.requestCode, r.alarmAtMs, r.title, r.message,
+        r.ringtoneUri ?: AppStore.getRingtoneUri(context), r.insistent, r.kind
+    )
+}
+
+/**
+ * Re-arm every reminder still to come, except work shifts (WorkScheduleScheduler
+ * regenerates those). Alarms are lost on a reboot, and also when the app is
+ * force-stopped, so this runs after a reboot and each time the app starts.
+ */
+fun rearmReminders(context: Context, now: Long = System.currentTimeMillis()) {
+    AppStore.getReminders(context)
+        .filter { it.kind != "shift" && !it.silent && it.alarmAtMs > now }
+        .forEach { armStoredReminder(context, it) }
+}
+
+/**
+ * Keep a synced calendar event's alarm in step with the event after a sync
+ * wrote it: a new event still to come is armed; one whose time, reminder,
+ * title or text changed is re-armed (replacing the old alarm); one that moved
+ * into the past or no longer rings is disarmed; an unchanged one is left
+ * alone, since sync runs often.
+ */
+fun syncEventAlarm(
+    context: Context,
+    change: AppStore.SyncedReminderChange,
+    now: Long = System.currentTimeMillis()
+) {
+    val before = change.before
+    val after = change.after
+    val ringsLater = !after.silent && after.alarmAtMs > now
+    val changed = before == null ||
+        before.alarmAtMs != after.alarmAtMs || before.silent != after.silent ||
+        before.title != after.title || before.message != after.message
+    when {
+        ringsLater && changed -> armStoredReminder(context, after)
+        !ringsLater && before != null && !before.silent && before.alarmAtMs > now ->
+            disarmAlarm(context, before.requestCode)
+    }
+}
+
+/** An event deleted through sync: forget it and cancel its alarm. */
+fun deleteSyncedEvent(context: Context, remoteEventId: String) {
+    val id = remoteEventId.trim()
+    if (id.isEmpty()) return
+    AppStore.getReminders(context)
+        .filter { it.remoteEventId == id }
+        .forEach { cancelReminder(context, it.requestCode) }
 }
 
 /**
