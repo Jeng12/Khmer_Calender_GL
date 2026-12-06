@@ -19,6 +19,9 @@ import kotlinx.coroutines.launch
 
 class AlarmReceiver : BroadcastReceiver() {
     companion object {
+        /** Reminders of this kind are the user's calendar events. */
+        private const val KIND_EVENT = "reminder"
+
         /**
          * A channel's sound is immutable once created, so each distinct ringtone
          * gets its own channel id derived from the picked Uri. See [pruneRingtoneChannel]
@@ -63,11 +66,14 @@ class AlarmReceiver : BroadcastReceiver() {
 
         showNotification(context, requestCode, title, message, ringtoneUri, insistent, kind)
 
-        // This was a one-shot alarm; drop it from persistence now that it fired
-        // (boot rescheduling only re-arms future alarms anyway).
-        runCatching {
-            val rc = intent.getIntExtra("requestCode", 0)
-            if (rc != 0) AppStore.removeReminder(context, rc)
+        // A calendar event stays in the calendar after its reminder rings: only its
+        // alarm is done (BootReceiver re-arms future reminders only). Deleting it
+        // here made events vanish from the calendar and the widgets, and for
+        // signed-in users come back on the next sync without a reminder. Shift
+        // reminders and the countdown timer are alarms and nothing else, so
+        // those are dropped once they have fired.
+        if (kind != KIND_EVENT && requestCode != 0) {
+            runCatching { AppStore.removeReminder(context, requestCode) }
         }
 
         // Widget timer finished — flip the widget back to its picker face.
