@@ -20,9 +20,7 @@ class BootReceiver : BroadcastReceiver() {
             val all = AppStore.getReminders(context)
             val kept = all.filter { it.triggerMs > now || it.kind == "reminder" }
             if (kept.size != all.size) AppStore.saveReminders(context, kept)
-            kept.filter { it.triggerMs > now && it.kind != "shift" }.forEach { r ->
-                armAlarm(context, r.requestCode, r.triggerMs, r.title, r.message, r.ringtoneUri, r.insistent, r.kind)
-            }
+            rearmReminders(context, now)
 
             // Top the work-schedule reminder window back up after reboot.
             WorkScheduleScheduler.sync(context)

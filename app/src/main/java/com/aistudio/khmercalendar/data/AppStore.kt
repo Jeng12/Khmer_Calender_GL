@@ -227,15 +227,26 @@ object AppStore {
     // ─────────────────────────────────────────────────────────────────────────
     data class Reminder(
         val requestCode: Int,
+        /** When the event happens (what the calendar shows). */
         val triggerMs: Long,
         val title: String,
         val message: String,
         val ringtoneUri: String?,
         val insistent: Boolean,
-        val kind: String,        // "reminder" | "shift"
+        val kind: String,        // "reminder" (a calendar event) | "shift" | "timer"
         val shiftId: String?,
-        val remoteEventId: String? = null
-    )
+        val remoteEventId: String? = null,
+        /** Ring this many minutes before [triggerMs] (an event's "remind me before"). */
+        val leadMinutes: Int = 0,
+        /** No alarm at all: an all-day event synced from elsewhere has no time to ring at. */
+        val silent: Boolean = false
+    ) {
+        /** When the alarm rings. */
+        val alarmAtMs: Long get() = triggerMs - leadMinutes * 60_000L
+    }
+
+    /** A synced event as it was before a sync wrote it ([before] null when new) and after. */
+    data class SyncedReminderChange(val before: Reminder?, val after: Reminder)
 
     fun getReminders(c: Context): List<Reminder> = try {
         val arr = JSONArray(alarmsPrefs(c).getString("alarms", "[]") ?: "[]")
@@ -250,7 +261,9 @@ object AppStore {
                 insistent = o.optBoolean("insistent", false),
                 kind = o.optString("kind").ifBlank { "reminder" },
                 shiftId = o.optString("shiftId").ifBlank { null },
-                remoteEventId = o.optString("remoteEventId").ifBlank { null }
+                remoteEventId = o.optString("remoteEventId").ifBlank { null },
+                leadMinutes = o.optInt("leadMinutes", 0).coerceAtLeast(0),
+                silent = o.optBoolean("silent", false)
             )
         }
     } catch (_: Exception) {
@@ -270,6 +283,8 @@ object AppStore {
                 put("kind", r.kind)
                 r.shiftId?.let { put("shiftId", it) }
                 r.remoteEventId?.let { put("remoteEventId", it) }
+                if (r.leadMinutes > 0) put("leadMinutes", r.leadMinutes)
+                if (r.silent) put("silent", true)
             })
         }
         alarmsPrefs(c).edit().putString("alarms", arr.toString()).apply()
@@ -299,7 +314,22 @@ object AppStore {
         triggerMs: Long,
         title: String,
         message: String
-    ): Reminder? {
+    ): Reminder? = applySyncedReminder(c, remoteEventId, triggerMs, title, message)?.after
+
+    /**
+     * Save an event that came from the server and return it as it was before
+     * and after, so the caller can keep its alarm in step. Alarms themselves
+     * are set by `alarm/Alarm.kt` (`syncEventAlarm`).
+     */
+    fun applySyncedReminder(
+        c: Context,
+        remoteEventId: String,
+        triggerMs: Long,
+        title: String,
+        message: String,
+        leadMinutes: Int = 0,
+        silent: Boolean = false
+    ): SyncedReminderChange? {
         val cleanRemoteId = remoteEventId.trim()
         if (cleanRemoteId.isEmpty() || triggerMs <= 0L) return null
         val cleanTitle = title.trim().ifBlank { "Reminder" }
@@ -317,21 +347,22 @@ object AppStore {
             triggerMs = triggerMs,
             title = cleanTitle,
             message = message.trim(),
-            ringtoneUri = existing?.ringtoneUri,
-            insistent = existing?.insistent ?: false,
+            // A new event rings like the ones made on this phone: the user's
+            // chosen ringtone and "ring until dismissed" setting.
+            ringtoneUri = if (existing != null) existing.ringtoneUri else getRingtoneUri(c),
+            insistent = existing?.insistent ?: isInsistent(c),
             kind = "reminder",
             shiftId = null,
-            remoteEventId = cleanRemoteId
+            remoteEventId = cleanRemoteId,
+            leadMinutes = leadMinutes.coerceIn(0, MAX_LEAD_MINUTES),
+            silent = silent
         )
         upsertReminder(c, reminder)
-        return reminder
+        return SyncedReminderChange(existing, reminder)
     }
 
-    fun deleteReminderByRemoteEventId(c: Context, remoteEventId: String) {
-        val cleanRemoteId = remoteEventId.trim()
-        if (cleanRemoteId.isEmpty()) return
-        saveReminders(c, getReminders(c).filterNot { it.remoteEventId == cleanRemoteId })
-    }
+    /** The server accepts "remind me before" values up to a week. */
+    private const val MAX_LEAD_MINUTES = 10_080
 
     /** A fresh, monotonically increasing request code so reminders never collide. */
     fun nextRequestCode(c: Context): Int {

@@ -55,6 +55,7 @@ import com.aistudio.khmercalendar.ui.theme.MyApplicationTheme
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.ui.input.pointer.pointerInput
 import com.aistudio.khmercalendar.calendar.*
@@ -163,6 +164,9 @@ fun KhmerCalendarApp() {
         com.aistudio.khmercalendar.data.AppStore.migrateLegacyTemplate(context)
         com.aistudio.khmercalendar.alarm.WorkScheduleScheduler.sync(context)
         com.aistudio.khmercalendar.alarm.SilaNotifier.sync(context)
+        // Re-arm reminders still to come: a force-stop cancels every alarm, and
+        // events synced before this version were saved without one.
+        withContext(Dispatchers.Default) { com.aistudio.khmercalendar.alarm.rearmReminders(context) }
     }
 
     LaunchedEffect(screenState, authSession) {

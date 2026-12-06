@@ -2,6 +2,8 @@ package com.aistudio.khmercalendar.data
 
 import kotlinx.coroutines.sync.withLock
 import android.content.Context
+import com.aistudio.khmercalendar.alarm.deleteSyncedEvent
+import com.aistudio.khmercalendar.alarm.syncEventAlarm
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.IOException
@@ -385,13 +387,7 @@ object SyncRepository {
         overlays.events.forEach { event ->
             if (event.id in pending.reminderDeletes || event.id in pending.reminderUpserts) return@forEach
             val triggerMs = parseEventMillis(event.startsAt) ?: return@forEach
-            AppStore.upsertSyncedReminder(
-                context,
-                remoteEventId = event.id,
-                triggerMs = triggerMs,
-                title = event.title,
-                message = event.description.orEmpty()
-            )
+            saveSyncedEvent(context, event, triggerMs)
         }
 
         overlays.holidayEvents.forEach { holiday ->
@@ -531,7 +527,7 @@ object SyncRepository {
         return result.fold(
             onSuccess = { event ->
                 op.localId?.toIntOrNull()?.let { AppStore.setReminderRemoteEventId(context, it, event.id) }
-                AppStore.upsertSyncedReminder(context, event.id, triggerMs, event.title, event.description.orEmpty())
+                saveSyncedEvent(context, event, triggerMs)
                 Result.success(Unit)
             },
             onFailure = { Result.failure(it) }
@@ -542,11 +538,31 @@ object SyncRepository {
         val remoteId = op.remoteId ?: return Result.success(Unit)
         val result = CalendarApiRepository.deleteEvent(remoteId, op.date)
         return if (result.isSuccess || result.exceptionOrNull()?.isNotFound() == true) {
-            AppStore.deleteReminderByRemoteEventId(context, remoteId)
+            deleteSyncedEvent(context, remoteId)
             Result.success(Unit)
         } else {
             Result.failure(result.exceptionOrNull() ?: IOException("Reminder delete failed"))
         }
+    }
+
+    /**
+     * Save an event from the server and keep its alarm in step, so events made
+     * on another device or the web ring here too (they used to be saved
+     * without an alarm). A timed event rings at its start, or as many minutes
+     * before as it asks; an all-day event has no time to ring at, and 00:00
+     * would wake people, so it stays silent.
+     */
+    private fun saveSyncedEvent(context: Context, event: CalendarApiEvent, triggerMs: Long) {
+        val change = AppStore.applySyncedReminder(
+            context,
+            remoteEventId = event.id,
+            triggerMs = triggerMs,
+            title = event.title,
+            message = event.description.orEmpty(),
+            leadMinutes = if (event.allDay) 0 else (event.reminderMinutesBefore ?: 0),
+            silent = event.allDay
+        ) ?: return
+        syncEventAlarm(context, change)
     }
 
     private suspend fun syncHolidayUpsert(context: Context, op: PendingOp): Result<Unit> {
