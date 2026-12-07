@@ -85,6 +85,10 @@ export STORE_PASSWORD='...' KEY_PASSWORD='...'
 The bundle is `app/build/outputs/bundle/release/app-release.aab`. Without the key and
 passwords the build stops with "No upload key", so a debug-signed bundle never reaches Play.
 
+Either way, the build also checks that the code shrinker (R8, which only the Play build goes
+through) kept what the app's libraries create by name. If it stops with "R8 removed the
+no-argument constructor of these classes", the message names them and says what to change.
+
 ## 5. Play Console
 
 1. **(once)** Create a developer account at https://play.google.com/console (one-time fee,
@@ -118,12 +122,17 @@ passwords the build stops with "No upload key", so a debug-signed bundle never r
 
 ## 7. Test before each release
 
-Install the build from the testing track on a real phone, then check:
+Install the build from the testing track on a real phone, then check. Test that build, not
+the APK from "Build and test": only the Play build is shrunk, so a problem can show up in it
+alone (in 1.0.1 the widgets stayed on a spinning circle, while the APK's widgets worked).
 
 - [ ] The app opens straight into the calendar without signing in.
 - [ ] Add a note and a reminder two minutes ahead: the reminder rings.
 - [ ] Profile → turn on Sila day notifications: Android asks for notification permission.
-- [ ] Add each home-screen widget.
+- [ ] Add each home-screen widget: within a few seconds each shows its calendar, events or
+      timer, not a spinning circle. The timer's buttons start and stop it.
+- [ ] Schedule → 📷 Import schedule from a picture → pick a photo of a roster: its shifts
+      are read.
 - [ ] Profile → Sign in or create account → create an account; the note appears after sync.
 - [ ] Sign out: the note stays on the phone.
 - [ ] Sign in again → Delete account → confirm (or the email fallback opens).

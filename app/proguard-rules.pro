@@ -36,3 +36,21 @@
 # longer matched after an update. Keep each widget class whole, under its
 # own name.
 -keep class * extends androidx.glance.appwidget.GlanceAppWidget
+
+# R8's full mode drops a class's no-argument constructor when a keep rule names
+# only the class. Two libraries the app uses have such rules for classes they
+# create by reflection, so both broke in the Play build only:
+#
+# - WorkManager creates the input merger of every job through its constructor.
+#   Without it every job failed before starting. Glance draws the home-screen
+#   widgets in such jobs, so they never left their loading spinner.
+# - ML Kit creates its registrars (listed in the manifest) through theirs.
+#   Without them ML Kit could not start, so reading a roster photo failed.
+#
+# app/build.gradle.kts checks after every release build that these survived.
+-keep class * extends androidx.work.InputMerger {
+    <init>();
+}
+-keep class * implements com.google.firebase.components.ComponentRegistrar {
+    <init>();
+}
