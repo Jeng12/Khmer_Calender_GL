@@ -94,7 +94,8 @@ object TimerWidgetState {
      * a real recomposition that re-reads the prefs above. Call after every
      * state change.
      */
-    suspend fun refreshWidgets(ctx: Context) = WidgetPrefs.refreshWidget(ctx, KhmerTimerWidget())
+    suspend fun refreshWidgets(ctx: Context) =
+        WidgetPrefs.refreshWidget(ctx, KhmerTimerWidget(), KhmerTimerWidgetReceiver::class.java)
 }
 
 /** Wrap any value onto the 0..60 minute wheel (…59, 60, 0, 1…). */

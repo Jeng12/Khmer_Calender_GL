@@ -28,3 +28,11 @@
 -keep class * implements androidx.glance.appwidget.action.ActionCallback {
     <init>();
 }
+
+# Glance tells widgets apart by the class name of each GlanceAppWidget, and
+# saves those names on the phone. R8 merged the calendar, agenda and timer
+# widgets into one class, so Glance could not tell them apart, and it renamed
+# them differently in every build, so the names an earlier version saved no
+# longer matched after an update. Keep each widget class whole, under its
+# own name.
+-keep class * extends androidx.glance.appwidget.GlanceAppWidget

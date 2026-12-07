@@ -15,6 +15,7 @@ import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.glance.appwidget.GlanceAppWidget
 import androidx.glance.appwidget.GlanceAppWidgetManager
+import androidx.glance.appwidget.GlanceAppWidgetReceiver
 import androidx.glance.appwidget.state.getAppWidgetState
 import androidx.glance.appwidget.state.updateAppWidgetState
 import androidx.glance.GlanceId
@@ -90,9 +91,9 @@ object WidgetPrefs {
 
     /** Re-render every placed instance of all widgets (e.g. after a setting/data change). */
     suspend fun refresh(ctx: Context) {
-        refreshWidget(ctx, KhmerCalendarWidget())
-        refreshWidget(ctx, KhmerAgendaWidget())
-        refreshWidget(ctx, KhmerTimerWidget())
+        refreshWidget(ctx, KhmerCalendarWidget(), KhmerCalendarWidgetReceiver::class.java)
+        refreshWidget(ctx, KhmerAgendaWidget(), KhmerAgendaWidgetReceiver::class.java)
+        refreshWidget(ctx, KhmerTimerWidget(), KhmerTimerWidgetReceiver::class.java)
         WidgetDayChange.schedule(ctx)
     }
 
@@ -100,10 +101,28 @@ object WidgetPrefs {
      * Re-render every placed instance of one widget with fresh data. Writing a
      * new [REFRESH_KEY] first is what makes a widget whose session is still
      * running reload; a plain update() would re-send the content it already had.
+     *
+     * The widgets are looked up in Android's own list, by [receiver]. Glance's
+     * list (GlanceAppWidgetManager.getGlanceIds) only has widgets whose receiver
+     * has run, filed under the widget class names of the build that ran it. A
+     * widget whose first update the phone never let the app answer, or one
+     * filed by the previous version of the app, was missing from it, so opening
+     * the app left that widget on its loading spinner.
      */
-    internal suspend fun refreshWidget(ctx: Context, widget: GlanceAppWidget) {
-        GlanceAppWidgetManager(ctx).getGlanceIds(widget.javaClass).forEach { id ->
+    internal suspend fun refreshWidget(
+        ctx: Context,
+        widget: GlanceAppWidget,
+        receiver: Class<out GlanceAppWidgetReceiver>
+    ) {
+        val placed = try {
+            AppWidgetManager.getInstance(ctx)?.getAppWidgetIds(ComponentName(ctx, receiver))
+        } catch (_: RuntimeException) {
+            null
+        } ?: return
+        val glanceIds = GlanceAppWidgetManager(ctx)
+        placed.forEach { appWidgetId ->
             try {
+                val id = glanceIds.getGlanceIdBy(appWidgetId)
                 updateAppWidgetState(ctx, id) { it[REFRESH_KEY] = System.nanoTime() }
                 widget.update(ctx, id)
             } catch (e: CancellationException) {
