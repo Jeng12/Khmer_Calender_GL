@@ -30,8 +30,8 @@ android {
     minSdk = 24
     targetSdk = 36
     // Increase versionCode by 1 for every upload to Play; versionName is what users see.
-    versionCode = 2
-    versionName = "1.0.1"
+    versionCode = 3
+    versionName = "1.0.2"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }
@@ -103,6 +103,56 @@ val checkUploadKey = tasks.register("checkUploadKey") {
 tasks.named { it == "packageReleaseBundle" || it == "signReleaseBundle" || it == "bundleRelease" }
   .configureEach { dependsOn(checkUploadKey) }
 
+// R8, which shrinks only the release build, keeps a class without its
+// no-argument constructor when a keep rule names just the class. Libraries
+// write such rules for classes they create by name through that constructor,
+// and those libraries then fail in the Play build only, while the debug APK
+// works: WorkManager did (so no widget was ever drawn), and ML Kit did (so a
+// roster photo could not be read). Stop any release build in which a class a
+// keep rule keeps lost that constructor, unless the class is listed below as
+// never created that way. The fix is a rule like the last ones in
+// proguard-rules.pro.
+val checkReleaseConstructors = tasks.register("checkReleaseConstructors") {
+  val neverCreatedByName = setOf(
+    // Kept for its native methods; only created in code, which this app does not use.
+    "androidx.graphics.path.ConicConverter",
+    // Play services keeps one of its fields; the class is abstract.
+    "com.google.android.gms.common.api.internal.BasePendingResult",
+  )
+  val reports = layout.buildDirectory.dir("outputs/mapping/release")
+  dependsOn("minifyReleaseWithR8")
+  doLast {
+    val seeds = reports.get().file("seeds.txt").asFile
+    val usage = reports.get().file("usage.txt").asFile
+    if (!seeds.exists() || !usage.exists()) {
+      throw GradleException("R8 did not write $seeds and $usage, so its constructors cannot be checked.")
+    }
+    // seeds.txt: what the keep rules kept; a class alone on its line.
+    val keptByRule = seeds.readLines().filter { ':' !in it }.toSet()
+    // usage.txt: what R8 removed; a class, then its removed members indented.
+    val lost = sortedSetOf<String>()
+    var inClass = ""
+    usage.forEachLine { line ->
+      if (!line.startsWith(" ")) {
+        inClass = line.removeSuffix(":")
+      } else if (line.endsWith(" <init>()") && inClass in keptByRule && inClass !in neverCreatedByName) {
+        lost += inClass
+      }
+    }
+    if (lost.isNotEmpty()) {
+      throw GradleException(
+        "R8 removed the no-argument constructor of these classes, which keep rules keep:\n  " +
+          lost.joinToString("\n  ") +
+          "\nA library that creates them by name would fail in this build. Keep their constructors " +
+          "in app/proguard-rules.pro, or, if they are never created that way, add them to " +
+          "neverCreatedByName in app/build.gradle.kts."
+      )
+    }
+  }
+}
+tasks.named { it == "assembleRelease" || it == "bundleRelease" }
+  .configureEach { dependsOn(checkReleaseConstructors) }
+
 dependencies {
   implementation(platform(libs.androidx.compose.bom))
   // implementation(libs.accompanist.permissions)
@@ -149,6 +199,7 @@ dependencies {
   testImplementation(libs.junit)
   testImplementation(libs.kotlinx.coroutines.test)
   testImplementation(libs.robolectric)
+  testImplementation(libs.androidx.work.testing)
   testImplementation(libs.roborazzi)
   testImplementation(libs.roborazzi.compose)
   testImplementation(libs.roborazzi.junit.rule)
